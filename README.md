@@ -13,10 +13,22 @@ TLDVR is a free, unofficial PC VR mod for The Long Dark (Survival Mode) by **dev
 1. Download the latest setup `.exe` from the [Releases page](https://github.com/devmaxson/TLDVR/releases).
 2. Run the setup and select your game folder.
 3. Connect your headset and launch The Long Dark through Steam.
+4. In **Survival → VR Options**, choose **Standing** or **Seated**. Look straight ahead in your usual playing position, select **Calibrate height**, then **Apply**.
+
+**Picking things up from the floor?** While seated, click the right stick to crouch, then lower your hand and grip the item. If the floor feels too low while standing, check your VR floor level and calibrate again.
 
 On first install, setup downloads about 590 MB of tools, including portable Blender and Python. It uses them to build the VR body and clothing from your game files. You don’t need to install either tool yourself.
 
-**Windows blocked access to a folder?** Open **Windows Security → Virus & threat protection → Protection history**. Check which app and folder were blocked. Include those details in your bug report. Keep protection enabled and avoid excluding whole folders.
+**Windows blocked access to a folder?** Open **Windows Security → Protection history**. If the alert says **Controlled folder access** and shows the TLDVR setup you downloaded here trying to write to your game folder, you can choose **Allow on device** for that setup and run it again. If a different app was blocked, include a screenshot of the alert in your report.
+
+<details>
+<summary>Blender download failed with HTTP 403?</summary>
+
+1. Close setup and download the [Blender 5.1.1 Windows ZIP](https://mirror.blender.org/release/Blender5.1/blender-5.1.1-windows-x64.zip) from Blender’s official mirror.
+2. Press **Windows + R**, paste `%LOCALAPPDATA%\TLDVR\Installations` and press **Enter**. Open the most recently modified folder, then the `Generation-` folder matching your setup version and its `downloads` folder.
+3. Copy `blender-5.1.1-windows-x64.zip` there as it is and run setup again. Setup checks the ZIP before using it.
+
+</details>
 
 You can repair or uninstall the mod through the same setup. When uninstalling, you can also remove your local VR settings.
 
