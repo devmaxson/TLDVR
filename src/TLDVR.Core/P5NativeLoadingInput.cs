@@ -15,7 +15,10 @@ public sealed partial class CoreMod
             postfix:new HarmonyMethod(typeof(CoreMod),nameof(P5NativeLoadingAnyKey)));
     }
     private static void P5NativeLoadingEnter(Panel_Loading __instance,out Panel_Loading __state)
-    {__state=_p5NativeLoadingPoll;_p5NativeLoadingPoll=__instance;}
+    {
+        __state=_p5NativeLoadingPoll;_p5NativeLoadingPoll=__instance;
+        if(Instance!=null)Instance._p5LoadingPanel=__instance;
+    }
     private static Exception P5NativeLoadingExit(Exception __exception,Panel_Loading __state)
     {_p5NativeLoadingPoll=__state;return __exception;}
     private static void P5NativeLoadingAnyKey(ref bool __result)

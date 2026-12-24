@@ -964,6 +964,7 @@ public sealed partial class CoreMod : MelonMod
         "Panel_IceFishingHoleClear",
         "Panel_InsulatedFlask",
         "Panel_LifeAfterDeath",
+        "Panel_Loading",
         "Panel_Log",
         "Panel_Map",
         "Panel_MarkerList",
@@ -31920,6 +31921,8 @@ public sealed partial class CoreMod : MelonMod
             return;
         }
 
+        if (PresentP5NativeLoading()) return;
+
         var menuIsOpen = _menuWasOpen;
         // The fishing timer pauses before inspection and can close between
         // two UI polls. Never expose the empty backdrop and ray in that gap.
@@ -36548,6 +36551,7 @@ public sealed partial class CoreMod : MelonMod
 
     private void RestoreVrMenuPanels()
     {
+        ReleaseP5LoadingPresentation();
         foreach (var state in _vrMenuPanels)
         {
             state.Restore();
