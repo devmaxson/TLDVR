@@ -2,7 +2,7 @@
 
 The Long Dark, now in VR!
 
-TLDVR is a free PC VR mod for The Long Dark (Survival Mode) by **devmaxson**, with motion-controlled hands, physical item interactions, full-body presence and VR menus.
+TLDVR is a free, unofficial PC VR mod for The Long Dark (Survival Mode) by **devmaxson**, with motion-controlled hands, physical item interactions, full-body presence and VR menus.
 
 ## Download
 
@@ -26,6 +26,12 @@ You can repair or uninstall the mod through the same setup. When uninstalling, y
 ## Bugs and feedback
 
 If you run into any bugs or have feedback, use [GitHub Issues](https://github.com/devmaxson/TLDVR/issues) or the [feedback form](https://forms.gle/FPMnAEhFVU151SUn8).
+
+- **Game crash or VR issue:** Close the game and attach `<game folder>\MelonLoader\Latest.log` before starting it again. Each VR session also saves its matching logs and diagnostics in `<game folder>\UserData\TLDVR\runs\`.
+- **Game fails to start:** If the MelonLoader log is missing, look for `%USERPROFILE%\AppData\LocalLow\Hinterland\TheLongDark\Player.log`.
+- **Setup error:** Include the error text or a screenshot of the setup window.
+
+Check logs for personal paths or usernames before posting them publicly.
 
 Have fun and stay warm!
 
