@@ -142,8 +142,8 @@ public sealed partial class CoreMod
                     LoggerInstance.Msg("VR-TITLE body ready");
                 }
                 var head=_titleEye.transform;
-                var floor=head.position;floor.y=_shelter.transform.position.y-HubFloorBelowOrigin;
-                hubRig.SetMode(true,false);
+                var floor=_shelter.transform.position-Vector3.up*HubFloorBelowOrigin;
+                if(!hubRig.FullBody)hubRig.SetMode(true,false);
                 hubRig.EncounterReachEye=head.position;
                 var forward=Vector3.ProjectOnPlane(head.forward,Vector3.up);
                 if(forward.sqrMagnitude<.01f)forward=Vector3.forward;else forward.Normalize();
@@ -155,8 +155,11 @@ public sealed partial class CoreMod
                     float reach=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.08f,.50f,cross));
                     if(reach>0f)forward=Quaternion.AngleAxis((side==1?-34f:34f)*reach,Vector3.up)*forward;
                 }
-                hubRig.PlaceTrackedBody(head.position,forward,floor,_p5AppSpaceGeneration,1,vrPrefs.Seated);
-                hubRig.MoveLowerBody(head.position.y-floor.y,Time.unscaledDeltaTime,head.position,Mathf.Max(0,-head.forward.y),0);
+                float physicalDrop=Mathf.Max(0f,HubTrackingHeightOffset-head.localPosition.y);
+                float viewDown=Mathf.Max(0f,-head.forward.y);
+                hubRig.PlaceTrackedBody(head.position,forward,floor,_p5AppSpaceGeneration,
+                    PoseAgreement.UprightWeight(physicalDrop,viewDown),vrPrefs.Seated);
+                hubRig.MoveLowerBody(head.position.y-floor.y,Time.unscaledDeltaTime,head.position,viewDown,physicalDrop);
                 for(int i=0;i<2;i++){
                     var h=titleHands[i];
                     var a=hubWear.Actor.hands[i];
