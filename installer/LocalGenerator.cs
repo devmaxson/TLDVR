@@ -58,7 +58,7 @@ partial class Setup {
     }
     static void ClearGeneration(string root){DeleteGeneratedDirectory(GenerationRoot(root));}
 
-    static string Download(string folder,DownloadInfo item){
+    static string Download(string folder,DownloadInfo item,string progressLabel=null){
         Need(item!=null&&item.size>0&&item.sha256.Length==64&&Path.GetFileName(item.file)==item.file,"Invalid upstream dependency identity");
         var uri=new Uri(item.url);
         Need(uri.Scheme==Uri.UriSchemeHttps,"Invalid upstream download URL");
@@ -68,7 +68,7 @@ partial class Setup {
         if(File.Exists(destination))File.Delete(destination);
         string pending=At(folder,item.file+".download-"+Guid.NewGuid().ToString("N"));
         try{
-            Progress(L("Lade ","Downloading ")+item.file);
+            Progress(progressLabel??L("Lade ","Downloading ")+item.file);
             ServicePointManager.SecurityProtocol=(SecurityProtocolType)3072;
             var request=(HttpWebRequest)WebRequest.Create(uri);
             request.UserAgent="TLDVR-Setup/"+Version;
@@ -79,7 +79,7 @@ partial class Setup {
                     byte[] buffer=new byte[1024*1024];long total=0;int count;long last=0;
                     while((count=input.Read(buffer,0,buffer.Length))>0){
                         total+=count;Need(total<=item.size,"Unexpected upstream archive size");output.Write(buffer,0,count);
-                        if(total-last>=10L*1024*1024){Progress(item.file+" ("+(total*100/item.size)+" %)");last=total;}
+                        if(total-last>=10L*1024*1024){Progress((progressLabel??item.file)+" ("+(total*100/item.size)+" %)");last=total;}
                     }
                     Need(total==item.size,"Incomplete upstream download");
                 }
@@ -136,8 +136,9 @@ partial class Setup {
         if(File.Exists(result))File.Delete(result);
         if(File.Exists(native))File.Delete(native);
         var spec=DependencySpec();
-        string pythonArchive=Download(cache,spec.python),blenderArchive=Download(cache,spec.blender),openXRPackage=Download(cache,spec.openXR);
-        var wheels=spec.wheels.Select(x=>Download(cache,x)).ToArray();
+        string toolsProgress=L("Werkzeuge für die lokale Ressourcenerstellung werden geladen …","Downloading tools for local resource generation …");
+        string pythonArchive=Download(cache,spec.python,toolsProgress),blenderArchive=Download(cache,spec.blender,toolsProgress),openXRPackage=Download(cache,spec.openXR);
+        var wheels=spec.wheels.Select(x=>Download(cache,x,toolsProgress)).ToArray();
         // Keep the portable Blender tree short enough for older Windows APIs.
         string stage=At(Path.GetTempPath(),"TLDVR-"+Guid.NewGuid().ToString("N").Substring(0,12));
         Need(!Directory.Exists(stage)&&!File.Exists(stage),"Temporary generation directory already exists");
