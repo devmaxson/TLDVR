@@ -69,7 +69,7 @@ public sealed partial class CoreMod
     private void UpdateTitleExtras()
     {
         if(!_titleAligned)return;
-        var p=_titleEye.transform.localPosition;
+        var p=_titleEye.transform.localPosition-Vector3.up*HubTrackingHeightOffset;
         float range=Mathf.Sqrt(p.x*p.x+p.z*p.z);
         _edgeAmount=Mathf.SmoothStep(0,1,Mathf.Max((range-.48f)/.32f,Mathf.Max((-p.y-1.19f)/.23f,(p.y-1.04f)/.22f)));
         bool outside=_edgeAmount>=.95f;
@@ -151,7 +151,7 @@ public sealed partial class CoreMod
             if(!_sessionFocused || _titleOutside || !TryReadControllerPose(i==1?_rightControllerDeviceId:_leftControllerDeviceId,out var p,out var q))
             { if(h.activeSelf)h.SetActive(false);continue; }
             if(!h.activeSelf)h.SetActive(true);
-            h.transform.localPosition=_titleAxes*(p-_titleOrigin);
+            h.transform.localPosition=TitleTrackingPoint(p);
             h.transform.localRotation=_titleAxes*q*(i==1?RightHandGripRotationOffset:LeftHandGripRotationOffset);
             if(_rightControllerRay.enabled && _pointLeft==(i==0))
             {

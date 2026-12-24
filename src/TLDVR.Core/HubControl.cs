@@ -74,7 +74,7 @@ public sealed partial class CoreMod
         if(!ReadTitleHead(out var pos,out var rot))return;
         hubLateFrame=Time.frameCount;
         var t=_titleEye.transform;
-        var point=_titleAxes*(pos-_titleOrigin);
+        var point=TitleTrackingPoint(pos);
         var orientation=_titleAxes*rot;
         float delta=Quaternion.Angle(orientation,t.localRotation);
         float shift=Vector3.Distance(point,t.localPosition);
@@ -90,7 +90,7 @@ public sealed partial class CoreMod
             var h=titleHands[i]; if(!h || !h.activeSelf)continue;
             if(!TryReadControllerPose(i==1?_rightControllerDeviceId:_leftControllerDeviceId,out var p,out var q))continue;
             if(!float.IsFinite(p.sqrMagnitude) || !(Quaternion.Dot(q,q) is >.9f and <1.1f))continue;
-            h.transform.SetLocalPositionAndRotation(_titleAxes*(p-_titleOrigin),
+            h.transform.SetLocalPositionAndRotation(TitleTrackingPoint(p),
                 _titleAxes*q.normalized*(i==1?RightHandGripRotationOffset:LeftHandGripRotationOffset));
         }
     }
@@ -138,11 +138,11 @@ public sealed partial class CoreMod
                     hubRig=new TrialRig(hubWear,VrUiLayer);
                     Object.DontDestroyOnLoad(hubRig.Root.gameObject);
                     if(!hubRig.Dress(23))throw new InvalidOperationException("No starter outfit");
-                    hubRig.SetLiveEyeHeight(1.58f,true);
+                    hubRig.SetLiveEyeHeight(HubAvatarEyeHeight,true);
                     LoggerInstance.Msg("VR-TITLE body ready");
                 }
                 var head=_titleEye.transform;
-                var floor=head.position;floor.y=_shelter.transform.position.y-1.58f;
+                var floor=head.position;floor.y=_shelter.transform.position.y-HubFloorBelowOrigin;
                 hubRig.SetMode(true,false);
                 hubRig.EncounterReachEye=head.position;
                 var forward=Vector3.ProjectOnPlane(head.forward,Vector3.up);

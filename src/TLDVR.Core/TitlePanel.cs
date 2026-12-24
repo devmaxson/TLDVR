@@ -134,7 +134,7 @@ public sealed partial class CoreMod
         bool aim=_titleAligned && P5MenuHasFocus() && _titleSources.Count>0;
         if(aim)
         {
-            _rightControllerAimAnchor.localPosition=_titleAxes*((_pointLeft?lp:rp)-_titleOrigin);
+            _rightControllerAimAnchor.localPosition=TitleTrackingPoint(_pointLeft?lp:rp);
             _rightControllerAimAnchor.localRotation=_titleAxes*(_pointLeft?lq:rq);
         }
         TickVrOptions(_titleAligned && _titleSources.Count>0);
@@ -142,7 +142,7 @@ public sealed partial class CoreMod
         if (aim && _titleTracked && _titlePressed && !vrOpen) ConfirmTitleNotice();
         var facing=false;
         if(_titleAligned && _sessionFocused && TryGetPresentationHeadPose(out var eyePos,out var eyeRot)){
-            var toward=_menuQuad.transform.localPosition-_titleAxes*(eyePos-_titleOrigin);
+            var toward=_menuQuad.transform.localPosition-TitleTrackingPoint(eyePos);
             facing=Vector3.Dot(_titleAxes*eyeRot*Vector3.forward,toward.normalized)>.72f;
         }
         bool hit=aim && _titleTracked && facing && UpdateControllerMenuPointer();

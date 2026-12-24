@@ -8,6 +8,9 @@ namespace TLDVR.Core;
 public sealed partial class CoreMod
 {
     // One session from Empty through the native menu and into the existing player rig.
+    private const float HubFloorBelowOrigin = 1.58f;
+    private const float HubAvatarEyeHeight = 1.773f; // Eye anchor of the approved Mackenzie Hub avatar.
+    private const float HubTrackingHeightOffset = HubAvatarEyeHeight - HubFloorBelowOrigin;
     private bool _titleActive, _titleFault;
     private volatile bool _titleAligned;
     private GameObject _shelter;
@@ -15,6 +18,8 @@ public sealed partial class CoreMod
     private RenderTexture _titleFrame;
     private Vector3 _titleOrigin;
     private Quaternion _titleAxes;
+    private Vector3 TitleTrackingPoint(Vector3 tracked) =>
+        _titleAxes * (tracked - _titleOrigin) + Vector3.up * HubTrackingHeightOffset;
     private int _titleRefresh;
     private float _titleNext;
     private readonly List<(Camera camera, StereoTargetEyeMask stereo)> _titleSources = new();
@@ -219,7 +224,7 @@ public sealed partial class CoreMod
                 LoggerInstance.Msg(FormattableString.Invariant(
                     $"VR-TITLE first pose={p}, heading={q.eulerAngles.y:F1}, seated={vrPrefs.Seated}, referenceMm={vrPrefs.ReferenceMm}, originY={_titleOrigin.y:F3}"));
             }
-            _titleEye.transform.SetLocalPositionAndRotation(_titleAxes*(p-_titleOrigin),_titleAxes*q);
+            _titleEye.transform.SetLocalPositionAndRotation(TitleTrackingPoint(p),_titleAxes*q);
         }
         _art?.Animate(Time.realtimeSinceStartup);
         UpdatePendingRoom();
