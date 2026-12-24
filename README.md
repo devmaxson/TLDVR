@@ -10,7 +10,7 @@ TLDVR is a free PC VR mod for The Long Dark (Survival Mode) by **devmaxson**, wi
 
 ## Installation
 
-1. Download `TLDVR-0.9.0-Setup.exe`.
+1. Download the latest setup `.exe` from the [Releases page](https://github.com/devmaxson/TLDVR/releases).
 2. Run the setup and select your game folder.
 3. Connect your headset and launch The Long Dark through Steam.
 
@@ -25,7 +25,7 @@ You can repair or uninstall the mod through the same setup. When uninstalling, y
 
 ## Bugs and feedback
 
-If you run into any bugs, feel free to report them under [Issues](https://github.com/devmaxson/TLDVR/issues).
+If you run into any bugs or have feedback, use [GitHub Issues](https://github.com/devmaxson/TLDVR/issues) or the [feedback form](https://forms.gle/FPMnAEhFVU151SUn8).
 
 Have fun and stay warm!
 
