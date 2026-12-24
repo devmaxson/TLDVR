@@ -27,17 +27,25 @@ You can repair or uninstall the mod through the same setup. When uninstalling, y
 
 If you run into any bugs or have feedback, use [GitHub Issues](https://github.com/devmaxson/TLDVR/issues) or the [feedback form](https://forms.gle/FPMnAEhFVU151SUn8).
 
+### What to attach
+
+**One attachment is enough.** Pick the line that matches your problem.
+
+- **The game crashed or VR isn't working:** Attach `Latest.log` from that game session.
+- **`Latest.log` is missing or from an older session:** Attach `Player.log` instead.
+- **The setup failed:** Send a screenshot of the error or paste the error message into your report.
+
+You can still report a bug if you can't find a log.
+
 ### Find your game log
 
-1. Close the game after the problem and leave it closed so the log does not get replaced.
+1. Close the game and leave it closed so the log does not get replaced.
 2. In your Steam Library, right-click **The Long Dark** and choose **Manage → Browse local files**.
 3. Open the **MelonLoader** folder and attach **Latest.log** to your report.
 
-If you can't find `Latest.log`, press **Windows + R**, paste `%USERPROFILE%\AppData\LocalLow\Hinterland\TheLongDark`, and press **Enter**. Attach **Player.log** if it is there.
+**Can't find `Latest.log` for that session?** Press **Windows + R**, paste `%USERPROFILE%\AppData\LocalLow\Hinterland\TheLongDark`, and press **Enter**. Attach **Player.log** from that folder if it is there.
 
-For more VR diagnostics, open `UserData\TLDVR\runs` from the game folder and look for the folder that matches when the problem happened.
-
-**Setup error?** Include the error text or a screenshot of the setup window.
+Extra VR diagnostics in `UserData\TLDVR\runs` are only needed if asked for.
 
 Check logs for personal paths or usernames before posting them publicly.
 
