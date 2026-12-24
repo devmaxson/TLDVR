@@ -15,13 +15,15 @@ TLDVR is a free, unofficial PC VR mod for The Long Dark (Survival Mode) by **dev
 3. Connect your headset and launch The Long Dark through Steam.
 4. In **Survival → VR Options**, choose **Standing** or **Seated**. Look straight ahead in your usual playing position, select **Calibrate height**, then **Apply**.
 
-**Can’t write to the game folder?** If The Long Dark is under `Program Files` or `Program Files (x86)`, try moving it to a Steam library outside those folders, such as `C:\Games\SteamLibrary`. In **Steam → Settings → Storage**, add the library, select The Long Dark and click **Move**. Then run setup again and select the new game folder. If setup works, you can leave the game where it is. [Steam’s guide](https://help.steampowered.com/en/faqs/view/4BD4-4528-6B2E-8327)
-
-**Picking things up from the floor?** While seated, click the right stick to crouch, then lower your hand and grip the item. If the floor feels too low while standing, check your VR floor level and calibrate again.
-
 On first install, setup downloads about 590 MB of tools, including portable Blender and Python. It uses them to build the VR body and clothing from your game files. You don’t need to install either tool yourself.
 
+### Troubleshooting
+
+**Having trouble picking things up from the floor?** While seated, click the right stick to crouch, then lower your hand and grip the item. If the floor feels too low while standing, check your VR floor level and calibrate again.
+
 **Windows blocked access to a folder?** Open **Windows Security → Protection history**. If the alert says **Controlled folder access** and shows the TLDVR setup you downloaded here trying to write to your game folder, you can choose **Allow on device** for that setup and run it again. If a different app was blocked, include a screenshot of the alert in your report.
+
+**Can’t write to the game folder?** If The Long Dark is under `Program Files` or `Program Files (x86)`, try moving it to a Steam library outside those folders, such as `C:\Games\SteamLibrary`. In **Steam → Settings → Storage**, add the library, select The Long Dark and click **Move**. Then run setup again and select the new game folder. If setup works, you can leave the game where it is. [Steam’s guide](https://help.steampowered.com/en/faqs/view/4BD4-4528-6B2E-8327)
 
 <details>
 <summary>Blender download failed with HTTP 403?</summary>
