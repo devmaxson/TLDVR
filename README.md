@@ -1,4 +1,4 @@
-# The Long Dark VR
+# TLDVR: Unofficial VR Mod for The Long Dark
 
 The Long Dark, now in VR!
 
