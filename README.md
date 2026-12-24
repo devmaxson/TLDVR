@@ -14,12 +14,12 @@ TLDVR is a free PC VR mod for The Long Dark (Survival Mode) by **devmaxson**, wi
 2. Run the setup and select your game folder.
 3. Connect your headset and launch The Long Dark through Steam.
 
-You can repair or uninstall the mod through the same setup.
+You can repair or uninstall the mod through the same setup. When uninstalling, you can also remove your local VR settings.
 
 ## Requirements
 
 - The Long Dark on Steam for Windows, version 2.61.
-- WINTERMUTE (including Episode 5) and TALES FROM THE FAR TERRITORY installed.
+- WINTERMUTE and TALES FROM THE FAR TERRITORY installed and up to date.
 - An OpenXR-compatible PC VR headset.
 - Internet access for the initial installation.
 

@@ -41,14 +41,16 @@ public sealed partial class CoreMod
                 ReleaseControllerMenuMouse();
                 ResetMenuPointerSmoothing();
                 _menuWasOpen=true;
+                var openingEye=camera.transform;
+                var yaw=Quaternion.Euler(0f,openingEye.eulerAngles.y,0f);
+                _menuQuad.transform.SetPositionAndRotation(openingEye.position+yaw*Vector3.forward*1.6f,yaw);
                 _menuQuad.SetActive(true);
                 _p5LoadingPresentationActive=true;
                 LoggerInstance.Msg($"P5-NEWGAME loading-presentation begin frame={Time.frameCount} nativePanel={root.GetInstanceID()} captureLayer={MenuCaptureLayer}");
             }
 
             var view=camera.transform;
-            _menuQuad.transform.position=view.position+view.forward*1.6f;
-            _menuQuad.transform.rotation=view.rotation;
+            if(_rightControllerRay!=null)_rightControllerRay.enabled=false;
             if(_menuCursor!=null&&_menuCursor.GetComponent<Renderer>() is { } cursor)cursor.enabled=false;
             var backdrop=_p5LoadingBackdrop.transform;
             if(backdrop.parent!=view)backdrop.SetParent(view,false);

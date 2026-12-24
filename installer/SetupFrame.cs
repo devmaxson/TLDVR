@@ -9,6 +9,27 @@ partial class Setup {
         Ice=Color.FromArgb(238,237,226),Gold=Color.FromArgb(253,193,111),Dim=Color.FromArgb(55,61,60);
     static Font Type(string name,float pixels,FontStyle s=FontStyle.Regular){return new Font(name,pixels,s,GraphicsUnit.Pixel);}
     static readonly Color PanelColor=Color.FromArgb(29,34,35);
+    const int StatusCenterY=301;
+    sealed class ProgressStrip:Control {
+        readonly Timer timer=new Timer{Interval=20};
+        int offset;
+        public ProgressStrip(){
+            DoubleBuffered=true;
+            timer.Tick+=delegate{offset=(offset+7)%Math.Max(1,Width+Width/4);Invalidate();};
+        }
+        protected override void OnVisibleChanged(EventArgs e){
+            base.OnVisibleChanged(e);
+            if(!Disposing&&!IsDisposed)timer.Enabled=Visible;
+        }
+        protected override void OnPaint(PaintEventArgs e){
+            e.Graphics.Clear(Dim);
+            using(var fill=new SolidBrush(Gold))e.Graphics.FillRectangle(fill,offset-Width/4,0,Width/4,Height);
+        }
+        protected override void Dispose(bool disposing){
+            if(disposing)timer.Dispose();
+            base.Dispose(disposing);
+        }
+    }
     static GraphicsPath Rounded(Rectangle bounds,int radius){
         int d=radius*2;
         var path=new GraphicsPath();
@@ -126,7 +147,7 @@ partial class Setup {
                 g.FillRectangle(panel,0,480,w,h-480);
             }
             bool ready=go!=null&&go.Enabled;
-            using(var badge=new SolidBrush(ready?Color.FromArgb(89,144,133):Dim))g.FillEllipse(badge,44,288,26,26);
+            using(var badge=new SolidBrush(ready?Color.FromArgb(89,144,133):Dim))g.FillEllipse(badge,44,StatusCenterY-13,26,26);
             using(var pen=new Pen(ready?Ice:Gold,2.2f)){
                 if(ready)g.DrawLines(pen,new[]{new Point(51,301),new Point(55,305),new Point(63,296)});
                 else{g.DrawLine(pen,57,295,57,302);g.DrawLine(pen,57,305,57,307);}

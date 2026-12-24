@@ -32103,6 +32103,7 @@ public sealed partial class CoreMod : MelonMod
 
     private bool UpdateControllerMenuPointer()
     {
+        if(_p5LoadingPresentationActive){_p5MenuPointerValid=false;return false;}
         if(!_titleActive && (IceOwnsDisplay || HasRewardView)){_p5MenuPointerValid=false;return false;}
         if (!_titleActive && AimChoiceIcons()) return true;
         if (_handRadialSide != 0 || !(_titleActive ? _titleTracked : _rightControllerTracked) || _rightControllerAimAnchor == null

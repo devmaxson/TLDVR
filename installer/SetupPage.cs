@@ -49,7 +49,7 @@ partial class Setup {
         Label state,vr,loader,xr,note,version;
         Button browse,go,undo,close,notices,support;
         CheckBox removeSettings;
-        ProgressBar bar;
+        ProgressStrip bar;
         bool updating,busy,removing,done;
         readonly Timer validatePath=new Timer{Interval=420};
 #if PRIVATE_QA
@@ -83,14 +83,15 @@ partial class Setup {
                 if(longName)path.Height=45;
             };
             browse=ButtonAt(L("Durchsuchen","Browse"),635,213,158,false);
-            state=LabelAt("",76,286,719,38,23,Ice);state.Font=Display(25);
+            state=LabelAt("",76,StatusCenterY-19,719,38,23,Ice);state.Font=Display(25);
+            state.TextAlign=ContentAlignment.MiddleLeft;
             vr=new Label();loader=new Label();xr=new Label();
-            note=LabelAt(first,79,344,706,118,16,Pale);
+            note=LabelAt(first,79,344,706,108,16,Pale);
             note.BackColor=Color.FromArgb(29,34,35);
             note.TextAlign=ContentAlignment.MiddleLeft;
             removeSettings=new CheckBox{Left=79,Top=351,Width=700,Height=32,Text=L("Persönliche VR-Einstellungen entfernen","Remove personal VR settings"),Font=Type("Segoe UI",16),ForeColor=Ice,BackColor=PanelColor,Visible=false};
             Controls.Add(removeSettings);
-            bar=new ProgressBar{Left=40,Width=756,Height=8,Top=457,Visible=false,Style=ProgressBarStyle.Marquee,MarqueeAnimationSpeed=20};
+            bar=new ProgressStrip{Left=40,Width=756,Height=4,Top=459,Visible=false};
             Controls.Add(bar);
             version=LabelAt("v"+Version,39,508,153,28,15,Pale);
             version.BackColor=Color.FromArgb(29,34,35);
@@ -128,7 +129,7 @@ partial class Setup {
         void ResetSelection(){
             go.Enabled=undo.Enabled=undo.Visible=updating=false;
             support.Visible=version.Visible=true;
-            removeSettings.Visible=false;note.Top=344;note.Height=118;
+            removeSettings.Visible=false;note.Top=344;note.Height=108;
             browse.Enabled=path.Enabled=true;
             close.Text=L("Abbrechen","Cancel");close.Visible=true;
             vr.ForeColor=loader.ForeColor=xr.ForeColor=Pale;

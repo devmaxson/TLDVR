@@ -100,11 +100,51 @@ public sealed partial class CoreMod
         internal Vector3[] Open,Grip,Index,Thumb,Live;
         internal Il2CppStructArray<Vector3> Buffer;
         internal Vector3 Last=new(-1,-1,-1);
+        private int[] avatarMarkers;
+        private Quaternion[] inverseNeutral;
+        private Vector3 lastAvatar=new(-1,-1,-1);
+
+        private Vector3 Sample(int i, Vector3 values) =>
+            Open[i]+Grip[i]*values.x+Index[i]*values.y+Thumb[i]*values.z;
+
+        internal bool BindAvatar(ActorHand hand)
+        {
+            if(hand.markers==null || hand.markers.Length!=45)return false;
+            inverseNeutral=new Quaternion[15];
+            for(int digit=0;digit<inverseNeutral.Length;digit++)
+            {
+                int n=digit*3;
+                int a=hand.markers[n],b=hand.markers[n+1],c=hand.markers[n+2];
+                if((uint)a>=(uint)Open.Length || (uint)b>=(uint)Open.Length || (uint)c>=(uint)Open.Length ||
+                   Vector3.Cross(Open[b]-Open[a],Open[c]-Open[a]).sqrMagnitude<1e-14f)return false;
+                inverseNeutral[digit]=Quaternion.Inverse(Triad(Open[a],Open[b],Open[c]));
+            }
+            avatarMarkers=hand.markers;
+            return true;
+        }
+
+        internal void Retarget(Vector3 values, Quaternion[] fingers)
+        {
+            if((values-lastAvatar).sqrMagnitude<.00005f)return;
+            lastAvatar=values;
+            for(int digit=0;digit<fingers.Length;digit++)
+            {
+                fingers[digit]=Quaternion.identity;
+                if(avatarMarkers==null)continue;
+                int n=digit*3;
+                var a=Sample(avatarMarkers[n],values);
+                var b=Sample(avatarMarkers[n+1],values);
+                var c=Sample(avatarMarkers[n+2],values);
+                if(Vector3.Cross(b-a,c-a).sqrMagnitude>=1e-14f)
+                    fingers[digit]=Triad(a,b,c)*inverseNeutral[digit];
+            }
+        }
+
         internal void Bend(Vector3 values){
             if((values-Last).sqrMagnitude<.00005f)return;
             Last=values;
             for(int j=0;j<Grip.Length;j++)
-                Live[j]=Open[j]+Grip[j]*values.x+Index[j]*values.y+Thumb[j]*values.z;
+                Live[j]=Sample(j,values);
             for(int j=0;j<Live.Length;j++)Buffer[j]=Live[j];
             Mesh.vertices=Buffer;
             Mesh.RecalculateNormals();
@@ -139,6 +179,9 @@ public sealed partial class CoreMod
                     Object.DontDestroyOnLoad(hubRig.Root.gameObject);
                     if(!hubRig.Dress(23))throw new InvalidOperationException("No starter outfit");
                     hubRig.SetLiveEyeHeight(HubAvatarEyeHeight,true);
+                    for(int i=0;i<2;i++)
+                        if(!hubFingers[i].BindAvatar(hubWear.Actor.hands[i]))
+                            LoggerInstance.Warning($"VR-TITLE native finger markers unavailable hand={i}");
                     LoggerInstance.Msg("VR-TITLE body ready");
                 }
                 var head=_titleEye.transform;
@@ -162,11 +205,7 @@ public sealed partial class CoreMod
                 hubRig.MoveLowerBody(head.position.y-floor.y,Time.unscaledDeltaTime,head.position,viewDown,physicalDrop);
                 for(int i=0;i<2;i++){
                     var h=titleHands[i];
-                    var a=hubWear.Actor.hands[i];
-                    for(int j=0;j<15;j++){
-                        float flex=j<3?hubCurl[i].z:j<6?hubCurl[i].y:hubCurl[i].x;
-                        hubDeltas[i][j]=Quaternion.AngleAxis(flex*(j<3?28f:65f),MeshValues.At(a.curlAxes,j));
-                    }
+                    hubFingers[i].Retarget(hubCurl[i],hubDeltas[i]);
                     if(!h || !h.activeSelf)hubRig.RestFreeArm(i,hubDeltas[i],Time.unscaledDeltaTime);
                     else {
                         // Extremely long crossed rays can take a hand beyond the shoulder's reach.
