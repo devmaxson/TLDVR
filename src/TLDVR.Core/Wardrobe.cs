@@ -37,16 +37,22 @@ public sealed class Wardrobe : IDisposable
     private readonly Func<string,Stream> resource;
     private readonly Dictionary<string,Material> materials = new();
     private readonly Shader shader;
+    private readonly bool titleLighting;
     private readonly JsonSerializerOptions json = new() { IncludeFields = true };
     public FittedActor Actor { get; }
     public FittedOutfit[][] Layouts { get; }
     public DraftWardrobe Draft { get; }
     public CurrentFits Fits { get; }
 
-    public Wardrobe(string actor, Func<string,Stream> resource)
+    public Wardrobe(string actor, Func<string,Stream> resource) : this(actor, resource, null)
+    {
+    }
+
+    internal Wardrobe(string actor, Func<string,Stream> resource, Shader titleShader)
     {
         this.resource = resource;
-        shader = Shader.Find("Standard") ?? Shader.Find("Unlit/Texture");
+        titleLighting = titleShader;
+        shader = titleLighting ? titleShader : Shader.Find("Standard") ?? Shader.Find("Unlit/Texture");
         if (shader == null)
             throw new InvalidDataException("Missing garment shader");
         Actor = Read<FittedActor>(actor + ".json");
@@ -93,6 +99,16 @@ public sealed class Wardrobe : IDisposable
         }
     }
 
+    private Material CreateMaterial(Texture2D texture)
+    {
+        var material = new Material(shader) { mainTexture = texture };
+        if (titleLighting)
+            material.SetFloat("_Kind", 23); // Same scene-independent light as the hub hands.
+        else if (material.HasProperty("_Glossiness"))
+            material.SetFloat("_Glossiness", .17f);
+        return material;
+    }
+
     public Material MaterialFor(string id)
     {
         if (materials.TryGetValue(id, out var material)) return material;
@@ -100,8 +116,7 @@ public sealed class Wardrobe : IDisposable
         if (id.EndsWith(".fbpng",StringComparison.Ordinal))
         {
             var photo = ReadPhotoTexture(input, id);
-            var fitted = new Material(shader) { mainTexture = photo };
-            if (fitted.HasProperty("_Glossiness")) fitted.SetFloat("_Glossiness", .17f);
+            var fitted = CreateMaterial(photo);
             materials.Add(id, fitted);
             return fitted;
         }
@@ -120,8 +135,7 @@ public sealed class Wardrobe : IDisposable
         try {
             texture.LoadRawTextureData(pixels);
             texture.Apply(false,true);
-            material = new Material(shader) { mainTexture = texture };
-            if (material.HasProperty("_Glossiness")) material.SetFloat("_Glossiness", .17f);
+            material = CreateMaterial(texture);
             materials.Add(id,material);
             return material;
         } catch {

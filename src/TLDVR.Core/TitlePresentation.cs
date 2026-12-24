@@ -213,10 +213,11 @@ public sealed partial class CoreMod
             if(!_titleAligned)
             {
                 _titleOrigin=p;
-                if(vrPrefs.Seated && vrPrefs.ReferenceMm>0)_titleOrigin.y=vrPrefs.ReferenceMm*.001f;
+                if(vrPrefs.ReferenceMm>0)_titleOrigin.y=vrPrefs.ReferenceMm*.001f;
                 _titleAxes=Quaternion.Euler(0,-q.eulerAngles.y,0);
                 _titleAligned=true;
-                LoggerInstance.Msg($"VR-TITLE first pose={p}, heading={q.eulerAngles.y:F1}");
+                LoggerInstance.Msg(FormattableString.Invariant(
+                    $"VR-TITLE first pose={p}, heading={q.eulerAngles.y:F1}, seated={vrPrefs.Seated}, referenceMm={vrPrefs.ReferenceMm}, originY={_titleOrigin.y:F3}"));
             }
             _titleEye.transform.SetLocalPositionAndRotation(_titleAxes*(p-_titleOrigin),_titleAxes*q);
         }

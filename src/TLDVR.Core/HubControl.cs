@@ -134,7 +134,7 @@ public sealed partial class CoreMod
         try{
             if(whole){
                 if(hubRig==null){
-                    hubWear=new Wardrobe("Mackenzie",TrialResource);
+                    hubWear=new Wardrobe("Mackenzie",TrialResource,TitleRoom.PresentationShader);
                     hubRig=new TrialRig(hubWear,VrUiLayer);
                     Object.DontDestroyOnLoad(hubRig.Root.gameObject);
                     if(!hubRig.Dress(23))throw new InvalidOperationException("No starter outfit");
