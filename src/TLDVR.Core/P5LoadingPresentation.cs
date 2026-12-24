@@ -11,6 +11,10 @@ public sealed partial class CoreMod
     private GameObject _p5LoadingBackdrop;
     private Material _p5LoadingBackdropMaterial;
     private bool _p5LoadingPresentationActive;
+    private bool _p5LoadingAnchored;
+    private float _p5LoadingStableSince;
+    private Vector3 _p5LoadingBasePosition;
+    private Quaternion _p5LoadingBaseRotation;
 
     // The native panel remains the authority for loading, quote visibility,
     // Continue, and fade completion. Use the existing NGUI capture to present
@@ -41,15 +45,14 @@ public sealed partial class CoreMod
                 ReleaseControllerMenuMouse();
                 ResetMenuPointerSmoothing();
                 _menuWasOpen=true;
-                var openingEye=camera.transform;
-                var yaw=Quaternion.Euler(0f,openingEye.eulerAngles.y,0f);
-                _menuQuad.transform.SetPositionAndRotation(openingEye.position+yaw*Vector3.forward*1.6f,yaw);
-                _menuQuad.SetActive(true);
+                _menuQuad.SetActive(false);
+                _p5LoadingStableSince=-1f;
                 _p5LoadingPresentationActive=true;
                 LoggerInstance.Msg($"P5-NEWGAME loading-presentation begin frame={Time.frameCount} nativePanel={root.GetInstanceID()} captureLayer={MenuCaptureLayer}");
             }
 
             var view=camera.transform;
+            AnchorP5LoadingWhenReady(panel,view);
             if(_rightControllerRay!=null)_rightControllerRay.enabled=false;
             if(_menuCursor!=null&&_menuCursor.GetComponent<Renderer>() is { } cursor)cursor.enabled=false;
             var backdrop=_p5LoadingBackdrop.transform;
@@ -69,6 +72,36 @@ public sealed partial class CoreMod
             LoggerInstance.Warning("P5 native loading presentation recovered: "+ex.Message);
             return false;
         }
+    }
+
+    private void AnchorP5LoadingWhenReady(Panel_Loading panel, Transform eye)
+    {
+        // Native loading can still turn and raise the player camera after the
+        // capture camera is ready. Qualify the untracked camera base so a real
+        // headset turn neither delays anchoring nor moves a visible card.
+        if(_p5LoadingAnchored || !_trackingOriginCaptured ||
+            _p0LateWorldBaseFrame<Time.frameCount-1)return;
+        if(panel.HasPendingSceneLoads)
+        {
+            _p5LoadingStableSince=-1f;
+            return;
+        }
+        float now=Time.realtimeSinceStartup;
+        if(_p5LoadingStableSince<0f ||
+            Vector3.SqrMagnitude(_p0LateWorldBasePosition-_p5LoadingBasePosition)>.01f ||
+            Quaternion.Angle(_p0LateWorldBaseRotation,_p5LoadingBaseRotation)>3f)
+        {
+            _p5LoadingStableSince=now;
+            _p5LoadingBasePosition=_p0LateWorldBasePosition;
+            _p5LoadingBaseRotation=_p0LateWorldBaseRotation;
+            return;
+        }
+        if(now-_p5LoadingStableSince<.18f)return;
+        var yaw=Quaternion.Euler(0f,eye.eulerAngles.y,0f);
+        _menuQuad.transform.SetPositionAndRotation(eye.position+yaw*Vector3.forward*1.6f,yaw);
+        _menuQuad.SetActive(true);
+        _p5LoadingAnchored=true;
+        LoggerInstance.Msg($"P5-NEWGAME loading-anchor ready frame={Time.frameCount}");
     }
 
     private void EnsureP5LoadingBackdrop()
@@ -94,6 +127,7 @@ public sealed partial class CoreMod
         if(_p5LoadingBackdrop!=null)_p5LoadingBackdrop.SetActive(false);
         if(!_p5LoadingPresentationActive)return;
         _p5LoadingPresentationActive=false;
+        _p5LoadingAnchored=false;
         _menuWasOpen=false;
         _nextMenuStateCheckAt=0f;
         if(_menuQuad!=null)_menuQuad.SetActive(false);
