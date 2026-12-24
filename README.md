@@ -71,6 +71,11 @@ Check logs for personal paths or usernames before posting them publicly.
 
 Have fun and stay warm!
 
+## AI Usage
+
+This mod was made with the help of AI, but designed and tested by me. I still have worked on this mod for months, every decision and every change was made by me. AI took care of the implementation.
+I know that AI usage is often associated with something negative, but please, do not underestimate the amount of work and time that went into this mod just because of vibecoding. There are no magic buttons. :)
+
 ## Source code
 
 See [BUILDING.md](BUILDING.md) to build the mod. TLDVR is licensed under the [Mozilla Public License 2.0](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for included dependencies.
