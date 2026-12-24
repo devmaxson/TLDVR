@@ -243,7 +243,13 @@ partial class Setup {
                 message=await Task.Run(()=>Run(removing?(keep?"remove":"remove-clear"):"install",d));
                 succeeded=true;
             }
-            catch(Exception ex){message=ex.Message;MessageBox.Show(this,message,"TLDVR",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+            catch(Exception ex){
+                message=ex.Message;
+                if(ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception && ((System.ComponentModel.Win32Exception)ex).NativeErrorCode==5)
+                    message=L("Windows hat den Zugriff verweigert. Prüfe den Schutzverlauf und die Schreibrechte für den Spielordner.",
+                        "Windows denied access. Check Protection history and write permissions for the game folder.")+Environment.NewLine+ex.Message;
+                MessageBox.Show(this,message,"TLDVR",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            }
             finally{
 #if !PRIVATE_QA
                 GenerationProgress=null;

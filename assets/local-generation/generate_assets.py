@@ -1,8 +1,19 @@
 """Create the complete TLDVR resource archive exclusively from a local game installation."""
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
+
+# Match the arithmetic used for the verified recipes across supported CPUs.
+# Set these before NumPy or SciPy loads OpenBLAS. Only the generator and its
+# children inherit this profile.
+os.environ['OPENBLAS_CORETYPE'] = 'Nehalem'
+os.environ['OPENBLAS_NUM_THREADS'] = '1'
+os.environ['NPY_DISABLE_CPU_FEATURES'] = (
+    'AVX512F,AVX512CD,AVX512_SKX,AVX512_CLX,AVX512_CNL,AVX512_ICL,'
+    'AVX2,FMA3,F16C,AVX'
+)
 
 from extract_textures import generate as textures,file_hash
 from extract_gear import generate as gear_sources
@@ -73,7 +84,7 @@ def generate(game,blender,work,out):
     stage('Applying native hand skin detail','skin-detail',lambda dst:skin_detail(body,base,gear,skin_sources,read('skin-detail-recipe.json'),dst))
     print('TLDVR-ASSETS Verifying the complete generated resource archive',flush=True)
     index=assemble(result,out)
-    proof={'schema':1,'version':'0.9.0','resources':len(index),'archiveSha256':file_hash(out),'nativeGameSha256':file_hash(game/'GameAssembly.dll')}
+    proof={'schema':1,'version':'0.9.1','resources':len(index),'archiveSha256':file_hash(out),'nativeGameSha256':file_hash(game/'GameAssembly.dll')}
     (work/'generation-proof.json').write_text(json.dumps(proof,indent=2)+'\n','utf8')
     print('TLDVR-ASSETS Complete '+proof['archiveSha256'],flush=True)
     return proof

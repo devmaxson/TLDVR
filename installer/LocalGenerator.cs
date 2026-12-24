@@ -17,6 +17,7 @@ partial class Setup {
     sealed class DownloadInfo {
         public string file {get;set;}
         public string url {get;set;}
+        public string mirror {get;set;}
         public string sha256 {get;set;}
         public long size {get;set;}
         public string name {get;set;}
@@ -58,10 +59,29 @@ partial class Setup {
     }
     static void ClearGeneration(string root){DeleteGeneratedDirectory(GenerationRoot(root));}
 
+    static HttpWebResponse FetchArchive(string url){
+        var uri=new Uri(url);
+        Need(uri.Scheme==Uri.UriSchemeHttps,"Invalid upstream download URL");
+        var request=(HttpWebRequest)WebRequest.Create(uri);
+        request.UserAgent="TLDVR-Setup/"+Version;
+        request.Timeout=120000;
+        request.ReadWriteTimeout=120000;
+        return (HttpWebResponse)request.GetResponse();
+    }
+
+    static HttpWebResponse OpenDownload(DownloadInfo item){
+        try{
+            return FetchArchive(item.url);
+        }catch(WebException ex){
+            using(var response=ex.Response as HttpWebResponse){
+                if(response==null || response.StatusCode!=HttpStatusCode.Forbidden || String.IsNullOrEmpty(item.mirror))throw;
+            }
+            return FetchArchive(item.mirror);
+        }
+    }
+
     static string Download(string folder,DownloadInfo item,string progressLabel=null){
         Need(item!=null&&item.size>0&&item.sha256.Length==64&&Path.GetFileName(item.file)==item.file,"Invalid upstream dependency identity");
-        var uri=new Uri(item.url);
-        Need(uri.Scheme==Uri.UriSchemeHttps,"Invalid upstream download URL");
         Directory.CreateDirectory(folder);
         string destination=At(folder,item.file);
         if(File.Exists(destination)&&new FileInfo(destination).Length==item.size&&Sha(destination)==item.sha256)return destination;
@@ -70,10 +90,7 @@ partial class Setup {
         try{
             Progress(progressLabel??L("Lade ","Downloading ")+item.file);
             ServicePointManager.SecurityProtocol=(SecurityProtocolType)3072;
-            var request=(HttpWebRequest)WebRequest.Create(uri);
-            request.UserAgent="TLDVR-Setup/"+Version;
-            request.Timeout=120000;request.ReadWriteTimeout=120000;
-            using(var response=(HttpWebResponse)request.GetResponse()){
+            using(var response=OpenDownload(item)){
                 Need(response.ResponseUri.Scheme==Uri.UriSchemeHttps,"Insecure download redirect");
                 using(var input=response.GetResponseStream())using(var output=File.Create(pending)){
                     byte[] buffer=new byte[1024*1024];long total=0;int count;long last=0;
@@ -86,6 +103,8 @@ partial class Setup {
             }
             Need(Sha(pending)==item.sha256,"Upstream archive identity mismatch: "+item.file);
             File.Move(pending,destination);return destination;
+        }catch(WebException ex){
+            throw new InvalidOperationException(item.file+": "+ex.Message,ex);
         }finally{if(File.Exists(pending))File.Delete(pending);}
     }
     static string LoaderArchive(string root){
@@ -166,7 +185,10 @@ partial class Setup {
                 process.ErrorDataReceived+=delegate(object sender,DataReceivedEventArgs e){if(e.Data!=null)lastError=e.Data;};
                 Need(process.Start(),"Could not start the local asset generator");process.BeginOutputReadLine();process.BeginErrorReadLine();
                 if(!process.WaitForExit(20*60*1000)){process.Kill();throw new InvalidOperationException("Local asset generation timed out");}
-                process.WaitForExit();Need(process.ExitCode==0,"Local asset generation failed: "+lastError);
+                process.WaitForExit();
+                if(process.ExitCode!=0 && lastError.StartsWith("PermissionError:",StringComparison.Ordinal))
+                    throw new UnauthorizedAccessException(lastError);
+                Need(process.ExitCode==0,"Local asset generation failed: "+lastError);
             }
             Need(Sha(output)==AssetsHash,"Generated asset archive identity mismatch");
             Need(Sha(nativeOutput)==NativeXRHash,"Native OpenXR archive identity mismatch");

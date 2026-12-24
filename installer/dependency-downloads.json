@@ -3,7 +3,8 @@
     "file": "blender-5.1.1-windows-x64.zip",
     "sha256": "307123caa3bad0c1d04ec373a2f22f622c403eecb34b9c646ede104906b04ced",
     "size": 414370237,
-    "url": "https://download.blender.org/release/Blender5.1/blender-5.1.1-windows-x64.zip"
+    "url": "https://download.blender.org/release/Blender5.1/blender-5.1.1-windows-x64.zip",
+    "mirror": "https://mirror.blender.org/release/Blender5.1/blender-5.1.1-windows-x64.zip"
   },
   "dotnet": {
     "file": "windowsdesktop-runtime-6.0.36-win-x64.exe",

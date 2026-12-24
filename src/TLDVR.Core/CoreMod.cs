@@ -12,7 +12,7 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.PostProcessing;
 using UnityEngine.XR;
 
-[assembly: MelonInfo(typeof(TLDVR.Core.CoreMod), "TLDVR.Core", "0.9.0", "devmaxson")]
+[assembly: MelonInfo(typeof(TLDVR.Core.CoreMod), "TLDVR.Core", "0.9.1", "devmaxson")]
 [assembly: MelonGame("Hinterland", "TheLongDark")]
 
 namespace TLDVR.Core;
@@ -34842,7 +34842,13 @@ public sealed partial class CoreMod : MelonMod
         // in camera space. Fall back to the original sprite on setup failure.
         bool closed=active && KnownEncounterFade && CameraFade.CurrentAlpha>=.999f;
         bool projected=ProjectBlink(active?system:null,blink,closed);
-        FitFade(_systemFrame,system,projected);
+        // A lethal fall can leave the native fade fully black after the death
+        // menu opens. Keep the native timer intact and let the opaque menu
+        // cover the world once the transition is over.
+        bool showDeathMenu = afterLife && afterLifeReady && !_titleActive
+            && IsGameObjectActive(_menuQuad) && !CameraFade.IsFading
+            && CameraFade.CurrentAlpha >= .999f;
+        FitFade(_systemFrame,system,projected || showDeathMenu);
         FitFade(_wakeFrame,blink,projected);
         if(!projected && _systemFrame.Sprite==null && _wakeFrame.Sprite==null && _blinkQuad!=null)_blinkQuad.SetActive(false);
     }
