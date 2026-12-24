@@ -14,6 +14,10 @@ TLDVR is a free, unofficial PC VR mod for The Long Dark (Survival Mode) by **dev
 2. Run the setup and select your game folder.
 3. Connect your headset and launch The Long Dark through Steam.
 
+On first install, setup downloads about 590 MB of tools, including portable Blender and Python. It uses them to build the VR body and clothing from your game files. You don’t need to install either tool yourself.
+
+**Windows blocked access to a folder?** Open **Windows Security → Virus & threat protection → Protection history**. Check which app and folder were blocked. Include those details in your bug report. Keep protection enabled and avoid excluding whole folders.
+
 You can repair or uninstall the mod through the same setup. When uninstalling, you can also remove your local VR settings.
 
 ## Requirements
