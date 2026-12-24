@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using TLDVR.FullBodyTrial;
 using Object=UnityEngine.Object;
 
 namespace TLDVR.Core;
@@ -229,10 +230,11 @@ public sealed partial class CoreMod
                 }
                 var wrist=palm;
                 while(wrist && !wrist.name.EndsWith("WristJoint"))wrist=wrist.parent;
+                P5WristClosure closure=null;
                 if(wrist)
                 {
                     Vector3[][] a=null,b=null,c=null,d=null,e=null,f=null;
-                    CloseP5NativeHandWrist(side,Local(wrist.position),0,-1,true,ref v,ref a,ref b,ref c,ref d,ref e,ref f);
+                    closure=CloseP5NativeHandWrist(side,Local(wrist.position),0,-1,true,ref v,ref a,ref b,ref c,ref d,ref e,ref f);
                 }
                 var tip=nodes.Values.Where(t=>t.name.Contains("HandIndex") &&
                     (t.position-palm.position).sqrMagnitude<(t.position-other.position).sqrMagnitude)
@@ -241,9 +243,10 @@ public sealed partial class CoreMod
                 var axis=Local(tip.position)-Local(tip.parent.position);
                 fingerTip[i]=v.Where(x=>(x-dir).sqrMagnitude<.0016f).OrderByDescending(x=>Vector3.Dot(x-dir,axis)).First();
                 side.RecalculateBounds();
+                var bounds=side.bounds;bounds.Expand(.12f);side.bounds=bounds;
                 var go=titleHands[i]=TitleObject(i==0?"TLDVR-Menu-Left":"TLDVR-Menu-Right");
-                go.AddComponent<MeshFilter>().sharedMesh=side;
-                var draw=go.AddComponent<MeshRenderer>();draw.sharedMaterials=materials;
+                var draw=go.AddComponent<SkinnedMeshRenderer>();draw.sharedMaterials=materials;
+                var baseNormals=side.normals.ToArray();
                 Vector3[] Delta(int group){
                     var changes=new List<(Transform,Quaternion)>();
                     foreach(var joint in nodes.Values){
@@ -257,13 +260,45 @@ public sealed partial class CoreMod
                     }
                     temp.BakeMesh(mesh);
                     var sample=mesh.vertices.ToArray();
-                    var delta=new Vector3[verts.Length];
+                    var normals=mesh.normals.ToArray();
+                    var delta=new Vector3[v.Length];
+                    var deltaNormals=new Vector3[v.Length];
                     for(int j=0;j<verts.Length;j++)if(keep[j])
+                    {
                         delta[j]=Local(temp.transform.TransformPoint(sample[j]))-v[j];
+                        deltaNormals[j]=palm.InverseTransformDirection(temp.transform.TransformDirection(normals[j])).normalized-baseNormals[j];
+                    }
                     foreach(var (bone,q) in changes)bone.localRotation=q;
+                    AddMotionHandSingleBlendShape(side,$"TLDVR.HubFinger{group}",delta,deltaNormals);
                     return delta;
                 }
-                hubFingers[i]=new HubFingers{Mesh=side,Draw=draw,Open=v,Live=(Vector3[])v.Clone(),Buffer=new Il2CppStructArray<Vector3>(v),Grip=Delta(0),Index=Delta(1),Thumb=Delta(2)};
+                var finger=new HubFingers{Draw=draw,Open=v,Grip=Delta(0),Index=Delta(1),Thumb=Delta(2)};
+                side.bindposes=new Il2CppStructArray<Matrix4x4>(new[]{Matrix4x4.identity});
+                var weights=new Il2CppStructArray<BoneWeight>(side.vertexCount);
+                for(int j=0;j<weights.Length;j++)weights[j]=new BoneWeight{boneIndex0=0,weight0=1f};
+                side.boneWeights=weights;
+                draw.sharedMesh=side;
+                draw.bones=new Il2CppReferenceArray<Transform>(new[]{go.transform});
+                draw.rootBone=go.transform;
+                draw.localBounds=bounds;
+                draw.updateWhenOffscreen=true;
+                if(closure!=null && wrist)
+                {
+                    var knuckles=wrist.GetComponentsInChildren<Transform>(true).Where(t=>
+                        t.name.EndsWith("HandIndex1")||t.name.EndsWith("HandMiddle1")||
+                        t.name.EndsWith("HandRing1")||t.name.EndsWith("HandPinky1")).ToArray();
+                    if(knuckles.Length==4)
+                    {
+                        var joint=Local(wrist.position);
+                        var along=(Local(knuckles.Aggregate(Vector3.zero,(sum,t)=>sum+t.position)*.25f)-joint).normalized;
+                        finger.Wrist=new TrialRig.NativeWrist(draw,joint,along,true,closure.Submesh,
+                            closure.OpenTriangles?.ToArray(),closure.Ring,closure.InteriorJoinRing,
+                            AnatomySubmesh:closure.AnatomySubmesh,OriginalHandAsset:"FPH_BareHands_M.prefab",
+                            StandaloneLiningSubmesh:closure.StandaloneLiningSubmesh,
+                            OriginalAnatomyTriangles:closure.OriginalAnatomyTriangles?.ToArray());
+                    }
+                }
+                hubFingers[i]=finger;
                 temp.BakeMesh(mesh);
                 LoggerInstance.Msg($"VR-TITLE hand={i} size={side.bounds.size:F3} tip={fingerTip[i]:F3} map={materials[0].mainTexture?.name}");
             }

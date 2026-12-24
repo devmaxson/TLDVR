@@ -1,7 +1,6 @@
 using TLDVR.FullBodyTrial;
 using UnityEngine;
 using UnityEngine.XR;
-using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Object=UnityEngine.Object;
 namespace TLDVR.Core;
 public sealed partial class CoreMod
@@ -96,9 +95,9 @@ public sealed partial class CoreMod
     }
 
     private sealed class HubFingers {
-        internal Mesh Mesh; internal MeshRenderer Draw;
-        internal Vector3[] Open,Grip,Index,Thumb,Live;
-        internal Il2CppStructArray<Vector3> Buffer;
+        internal SkinnedMeshRenderer Draw;
+        internal TrialRig.NativeWrist Wrist;
+        internal Vector3[] Open,Grip,Index,Thumb;
         internal Vector3 Last=new(-1,-1,-1);
         private int[] avatarMarkers;
         private Quaternion[] inverseNeutral;
@@ -143,20 +142,20 @@ public sealed partial class CoreMod
         internal void Bend(Vector3 values){
             if((values-Last).sqrMagnitude<.00005f)return;
             Last=values;
-            for(int j=0;j<Grip.Length;j++)
-                Live[j]=Sample(j,values);
-            for(int j=0;j<Live.Length;j++)Buffer[j]=Live[j];
-            Mesh.vertices=Buffer;
-            Mesh.RecalculateNormals();
+            Draw.SetBlendShapeWeight(0,values.x*100f);
+            Draw.SetBlendShapeWeight(1,values.y*100f);
+            Draw.SetBlendShapeWeight(2,values.z*100f);
         }
     }
     private readonly HubFingers[] hubFingers=new HubFingers[2];
     private readonly Vector3[] hubCurl=new Vector3[2];
     private TrialRig hubRig;
     private Wardrobe hubWear;
+    private bool hubNativeHands,hubNativeFailed;
     private readonly Quaternion[][] hubDeltas={new Quaternion[15],new Quaternion[15]};
     private void ReleaseTitleBody(){
         hubRig?.Dispose();hubWear?.Dispose();hubRig=null;hubWear=null;_hubBodyFault=false;
+        hubNativeHands=hubNativeFailed=false;
         hubFingers[0]=hubFingers[1]=null;_lateHubFault=false;
     }
     private void UpdateHubAvatar(){
@@ -169,7 +168,7 @@ public sealed partial class CoreMod
             TryGetNativeXrFloat(id,"Grip",out float g);TryGetNativeXrFloat(id,"Trigger",out float t);
             var target=new Vector3(Mathf.Clamp01(g),Mathf.Clamp01(Mathf.Max(g,t)),Mathf.Clamp01(g));
             hubCurl[i]=Vector3.MoveTowards(hubCurl[i],target,Time.unscaledDeltaTime*13);
-            if(!whole)hubFingers[i]?.Bend(hubCurl[i]);
+            hubFingers[i]?.Bend(hubCurl[i]);
         }
         try{
             if(whole){
@@ -187,6 +186,13 @@ public sealed partial class CoreMod
                 var head=_titleEye.transform;
                 var floor=_shelter.transform.position-Vector3.up*HubFloorBelowOrigin;
                 if(!hubRig.FullBody)hubRig.SetMode(true,false);
+                bool native=!hubNativeFailed && titleHands[0].activeSelf && titleHands[1].activeSelf &&
+                    hubFingers[0].Wrist.Renderer && hubFingers[1].Wrist.Renderer;
+                if(native!=hubNativeHands)
+                {
+                    if(!hubRig.Dress(23,nativeHands:native))throw new InvalidOperationException("No starter outfit");
+                    hubNativeHands=native;
+                }
                 hubRig.EncounterReachEye=head.position;
                 var forward=Vector3.ProjectOnPlane(head.forward,Vector3.up);
                 if(forward.sqrMagnitude<.01f)forward=Vector3.forward;else forward.Normalize();
@@ -215,14 +221,24 @@ public sealed partial class CoreMod
                         float weight=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.235f,.51f,across))*
                             Mathf.SmoothStep(0,1,Mathf.InverseLerp(.46f,.69f,reach.magnitude));
                         Vector3? wrist=null;
-                        if(weight>0){
+                        if(weight>0 && !native){
                             var constrained=new Vector3((i==1?-1:1)*.19f,Mathf.Min(-.163f,reach.y),Mathf.Max(.442f,reach.z));
                             wrist=head.TransformPoint(Vector3.Lerp(reach,constrained,weight));
                             if(_rightControllerRay && _rightControllerRay.enabled && _pointLeft==(i==0))
                                 _rightControllerRay.SetPosition(0,wrist.Value+h.transform.rotation*fingerTip[i]);
                         }
-                        hubRig.PoseTrackedArm(i,h.transform,null,hubDeltas[i],wrist,null,Time.unscaledDeltaTime,false,null);
+                        var input=hubFingers[i].Wrist;
+                        if(native)wrist=h.transform.TransformPoint(input.Joint);
+                        var along=native ? h.transform.TransformDirection(input.Along).normalized : (Vector3?)null;
+                        hubRig.PoseTrackedArm(i,h.transform,null,hubDeltas[i],wrist,null,Time.unscaledDeltaTime,native,along);
                     }
+                }
+                if(native && !hubRig.PoseConnectedBody(hubFingers[0].Wrist,hubFingers[1].Wrist))
+                {
+                    hubNativeHands=false;
+                    hubNativeFailed=true;
+                    hubRig.Dress(23);
+                    LoggerInstance.Warning("VR-TITLE native wrist joining unavailable; fitted hands retained");
                 }
             }else if(hubRig?.FullBody==true)hubRig.SetMode(false,false);
         }catch(Exception e){
@@ -230,6 +246,7 @@ public sealed partial class CoreMod
             if(hubRig!=null)hubRig.SetMode(false,false);
             LoggerInstance.Warning("VR-TITLE body fallback "+e);
         }
-        foreach(var f in hubFingers)if(f?.Draw!=null && f.Draw.enabled==whole)f.Draw.enabled=!whole;
+        bool showNative=!whole||hubNativeHands;
+        foreach(var f in hubFingers)if(f?.Draw!=null && f.Draw.enabled!=showNative)f.Draw.enabled=showNative;
     }
 }
