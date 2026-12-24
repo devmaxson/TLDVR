@@ -1,0 +1,88 @@
+{
+  "bundleHashes": {
+    "tld_Data/StreamingAssets/aa/StandaloneWindows64/20b5aa6b9576c9c275575079d2b293ac.bundle": "cfef4e074d41f3b4e0acac47da6f67b9248dfb02d836442a8631c3accc8246c1",
+    "tld_Data/StreamingAssets/aa/StandaloneWindows64/29a70c0cd1d48e8b3c0c592eb24f3013.bundle": "6fceae51afb04a6e3987ab2e4e0ddc59c2cb30d4bd4fe330c59012eea2cc44f8",
+    "tld_Data/StreamingAssets/aa/StandaloneWindows64/5c21e6c455f81af915584c6a69f43eda.bundle": "91b67c6a99cbf5a6c02aca6e4bfd2c7b9d1a6943e565eb64aa708d9e28511918",
+    "tld_dlc/episode5/tld_Data/StreamingAssets/aa_ep5/StandaloneWindows64/0fdef26068bbfb5471e1d85601e34df1.bundle": "a7796792cceba186ae8b34a8ac63cd6f476839a95479352211d06cac185e24bf"
+  },
+  "gameAssemblySha256": "508ceb989830e4d4dc38ece5c1167e18a0d6b600ce13af20d246f70802fcf0a5",
+  "textures": {
+    "Astrid_FPH_Diffuse.fbpng": {
+      "pathId": -3934764258795641561,
+      "pixelSha256": "3a1136eec0ec0e5c355e6b8de781a5bcc788fdd669b5497bbd13c488a8051111",
+      "serializedFile": "CAB-80618208c19940e615a2b62a77106f1c",
+      "size": [
+        2048,
+        2048
+      ],
+      "sourceBundle": "tld_Data/StreamingAssets/aa/StandaloneWindows64/5c21e6c455f81af915584c6a69f43eda.bundle",
+      "transform": "rgba"
+    },
+    "Astrid_Hands.fbpng": {
+      "pathId": 657841873371276319,
+      "pixelSha256": "e64b86b70467512a9630f5b490a94a6793ebd32006fd4010807abc5f5ad63bbf",
+      "serializedFile": "CAB-8c4acaa2cde04020e6d8730e6224ed50",
+      "size": [
+        1024,
+        1024
+      ],
+      "sourceBundle": "tld_dlc/episode5/tld_Data/StreamingAssets/aa_ep5/StandaloneWindows64/0fdef26068bbfb5471e1d85601e34df1.bundle",
+      "transform": "rgba"
+    },
+    "Astrid_Head.fbpng": {
+      "pathId": 3849388178105826774,
+      "pixelSha256": "a808b43df4952baab63a40a583b857b085e4ed8cbfa3c663e765bda419cdcd97",
+      "serializedFile": "CAB-8c4acaa2cde04020e6d8730e6224ed50",
+      "size": [
+        1024,
+        1024
+      ],
+      "sourceBundle": "tld_dlc/episode5/tld_Data/StreamingAssets/aa_ep5/StandaloneWindows64/0fdef26068bbfb5471e1d85601e34df1.bundle",
+      "transform": "rgba"
+    },
+    "Mackenzie_FPH_Diffuse.fbpng": {
+      "pathId": 4984359510834080083,
+      "pixelSha256": "9d061924bfc251edc0943bbba202f89c03b299b828ddfe66d377e43ff5af6dee",
+      "serializedFile": "CAB-80618208c19940e615a2b62a77106f1c",
+      "size": [
+        2048,
+        2048
+      ],
+      "sourceBundle": "tld_Data/StreamingAssets/aa/StandaloneWindows64/5c21e6c455f81af915584c6a69f43eda.bundle",
+      "transform": "rgba"
+    },
+    "Mackenzie_NativeHands.fbpng": {
+      "pathId": 7136035187483880493,
+      "pixelSha256": "d4c65bdba70937f260db513783c6b09a4bb00d4aa1d69c5669ad7eb9e970627d",
+      "serializedFile": "CAB-8c4acaa2cde04020e6d8730e6224ed50",
+      "size": [
+        2048,
+        2048
+      ],
+      "sourceBundle": "tld_dlc/episode5/tld_Data/StreamingAssets/aa_ep5/StandaloneWindows64/0fdef26068bbfb5471e1d85601e34df1.bundle",
+      "transform": "rgba"
+    },
+    "PaperDoll_F.fbpng": {
+      "pathId": -1069347748229248868,
+      "pixelSha256": "18047e599079f30229b6920cd9f4d4aac07b8e3e9215f6bd55602f75bbd39e3c",
+      "serializedFile": "CAB-010264e0c8bfd3add122419a5828f531",
+      "size": [
+        512,
+        1024
+      ],
+      "sourceBundle": "tld_Data/StreamingAssets/aa/StandaloneWindows64/29a70c0cd1d48e8b3c0c592eb24f3013.bundle",
+      "transform": "rgba"
+    },
+    "PaperDoll_M.fbpng": {
+      "pathId": 7574355475619892979,
+      "pixelSha256": "7bd3ecb60ba54c3b650ecff589d30d96bb11ef5c00800c0a304ba0754e8c2ab6",
+      "serializedFile": "CAB-3c3a082e76622b043f1bf69a0c135a3c",
+      "size": [
+        512,
+        1024
+      ],
+      "sourceBundle": "tld_Data/StreamingAssets/aa/StandaloneWindows64/20b5aa6b9576c9c275575079d2b293ac.bundle",
+      "transform": "rgba"
+    }
+  }
+}

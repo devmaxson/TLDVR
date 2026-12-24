@@ -1,0 +1,79 @@
+{
+  "Astrid_Hands.png": {
+    "pixelSha256": "e64b86b70467512a9630f5b490a94a6793ebd32006fd4010807abc5f5ad63bbf",
+    "size": [
+      1024,
+      1024
+    ]
+  },
+  "Astrid_Head.png": {
+    "pixelSha256": "a808b43df4952baab63a40a583b857b085e4ed8cbfa3c663e765bda419cdcd97",
+    "size": [
+      1024,
+      1024
+    ]
+  },
+  "Astrid_Sportwaesche.png": {
+    "pixelSha256": "997d6e6b6a980983040d18c757e1ca45247e638abcc8d6912a300f586dabf30b",
+    "size": [
+      1536,
+      1024
+    ]
+  },
+  "Astrid_armhole_mask.png": {
+    "pixelSha256": "109d34db448fffb8f7ed2f453a594cb90711b17c43b59baa106b685bec613e35",
+    "size": [
+      2304,
+      2304
+    ]
+  },
+  "Mackenzie_Handgelenk.png": {
+    "pixelSha256": "d592ba6b51d4aad635a4184efb4c400830eb2a93eafd021b76a4aa10cfc5cb39",
+    "size": [
+      2048,
+      2048
+    ]
+  },
+  "PaperDoll_F.png": {
+    "pixelSha256": "18047e599079f30229b6920cd9f4d4aac07b8e3e9215f6bd55602f75bbd39e3c",
+    "size": [
+      512,
+      1024
+    ]
+  },
+  "PaperDoll_M.png": {
+    "pixelSha256": "7bd3ecb60ba54c3b650ecff589d30d96bb11ef5c00800c0a304ba0754e8c2ab6",
+    "size": [
+      512,
+      1024
+    ]
+  },
+  "Sporttop_Brust.png": {
+    "pixelSha256": "504850a2a6da521c54eb6ae24266b9ea5da209995477fc9cbdf61a06c810147c",
+    "size": [
+      1024,
+      900
+    ]
+  },
+  "Sporttop_Hinten.png": {
+    "pixelSha256": "27b2bd604224ed1388cde26b77b9d90099b34bebe110412b86ac24d3fc32c9e4",
+    "size": [
+      900,
+      640
+    ]
+  },
+  "Sporttop_Ruecken.png": {
+    "pixelSha256": "5a54b123551f49ec01e23e1c1367b9f408b7efd223ded06d022572ff0ea4786c",
+    "size": [
+      1024,
+      900
+    ]
+  },
+  "Sporttop_Vorne.png": {
+    "pixelSha256": "e386354658d426048ce30879de8cf72874ded6ff5410be38ce1d06e710b8d116",
+    "size": [
+      900,
+      640
+    ]
+  }
+}

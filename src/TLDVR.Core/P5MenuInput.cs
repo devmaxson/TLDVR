@@ -1,0 +1,459 @@
+using System.Reflection;
+using HarmonyLib;
+using Il2Cpp;
+using UnityEngine;
+
+namespace TLDVR.Core;
+
+public sealed partial class CoreMod
+{
+    private bool _p5MenuInputInstalled;
+    private bool _p5MenuInputInstallAttempted;
+    private bool _p5MenuPointerValid;
+    private Vector2 _p5MenuPointerPixels;
+    private int _p5MenuMouseFrame = -1;
+    private bool _p5MenuInputFaultLogged;
+    private bool _p5MenuRequiresNeutral;
+    private volatile bool _p5MenuFocusResetPending;
+    private GameObject _p5MenuOwnedPressedWidget;
+    private float _p5MenuOwnedPressTime;
+    private void ResetP5MenuInputForFocus()
+    {
+        _p5MenuRequiresNeutral=true;
+        try{ReleaseP5MenuMouse();}catch{_controllerMenuMouseDown=false;_p5MenuOwnedPressedWidget=null;}
+        _p5MenuPointerValid=false;_p5MenuMouseFrame=-1;
+    }
+
+    private void InstallP5MenuInput()
+    {
+        if (_p5MenuInputInstallAttempted || _harmony == null) return;
+        _p5MenuInputInstallAttempted = true;
+        try
+        {
+        var method = typeof(UICamera).GetMethod("ProcessMouse", BindingFlags.Instance | BindingFlags.Public);
+        var prefix = typeof(CoreMod).GetMethod(nameof(P5MenuProcessMousePrefix), BindingFlags.Static | BindingFlags.NonPublic);
+        if (method == null || prefix == null) return;
+        _harmony.Patch(method, prefix: new HarmonyMethod(prefix));
+        _p5MenuInputInstalled = true;
+        InstallRadialPointer();
+        try{
+            _harmony.Patch(AccessTools.Method(typeof(Panel_Inventory),nameof(Panel_Inventory.OnBack)),
+                prefix:new HarmonyMethod(typeof(CoreMod),nameof(InventoryBackWhileConsuming)));
+        }catch(Exception e){LoggerInstance.Warning("Optional native inventory Cancel button: "+e.Message);}
+        LoggerInstance.Msg("P5-MENU installed native NGUI mouse transaction bridge; VR pixels/Trigger, no OS cursor or mouse events.");
+        }
+        catch(Exception e)
+        {
+            LoggerInstance.Warning($"P5-MENU optional install failed: {e.GetType().Name}: {e.Message}; other native patches continue.");
+        }
+    }
+
+    private Panel_ActionsRadial _updatingActionsRadial;
+    private RadialMenuArm _pointedRadialArm;
+    private int _radialActivationFrame = -1;
+    private bool _radialPointerInstalled;
+    private bool _radialPointerFault;
+
+    private void InstallRadialPointer()
+    {
+        try
+        {
+            var update = AccessTools.Method(typeof(Panel_ActionsRadial), "Update");
+            var select = AccessTools.Method(typeof(Panel_ActionsRadial), "MousePosToIndex");
+            if (update == null || select == null) return;
+            _harmony.Patch(select, postfix: new HarmonyMethod(typeof(CoreMod), nameof(RadialPointerIndex)));
+            _harmony.Patch(update, prefix: new HarmonyMethod(typeof(CoreMod), nameof(BeginRadialInput)),
+                finalizer: new HarmonyMethod(typeof(CoreMod), nameof(FinishRadialInput)));
+            var legend=AccessTools.Method(typeof(Panel_ActionsRadial),"UpdateButtonLegend",Type.EmptyTypes);
+            if(legend!=null)_harmony.Patch(legend,prefix:new HarmonyMethod(typeof(CoreMod),nameof(ShouldDrawRadialButtons)));
+            _radialPointerInstalled = true;
+            try {
+                var place=AccessTools.Method(typeof(Panel_ActionsRadial),"ShowPlaceItemRadial",Type.EmptyTypes);
+                if(place!=null)_harmony.Patch(place,postfix:new HarmonyMethod(typeof(CoreMod),nameof(AddRoomActions)));
+            } catch (Exception e) { LoggerInstance.Warning("Optional room actions unavailable: "+e.Message); }
+        }
+        catch (Exception error) { ReportRadialFault(error); }
+    }
+
+    private static bool ShouldDrawRadialButtons() => Instance?._handRadialSide is null or 0;
+
+    private void ReportRadialFault(Exception error)
+    {
+        if (!_radialPointerFault) LoggerInstance.Warning("Actions Radial input: " + error.Message);
+        _radialPointerFault = true;
+    }
+
+    private static void BeginRadialInput(Panel_ActionsRadial __instance)
+    {
+        var c = Instance;
+        if (c == null) return;
+        c._pointedRadialArm = null;
+        c._updatingActionsRadial = __instance;
+    }
+
+    private bool RadialPointerReady()
+    {
+        return !_radialPointerFault && _p5MenuInputInstalled && _p5MenuPointerValid &&
+            !_p5MenuRequiresNeutral && !HandRadialOwnsOverlay && P5MenuHasFocus() && IsGameObjectActive(_menuQuad);
+    }
+
+    private static void RadialPointerIndex(Panel_ActionsRadial __instance, ref int __result)
+    {
+        var c = Instance;
+        if (c == null) return;
+        try
+        {
+            var arms = __instance.m_RadialArms;
+            if (arms == null || arms.Length != 9 || Screen.height <= 0) return;
+            if (c._handRadialSide != 0)
+            {
+                int handIndex = c.HandRadialIndex();
+                __result = handIndex < 0 ? 8 : handIndex;
+                if (c._updatingActionsRadial == __instance)
+                    c._pointedRadialArm = arms[__result];
+                return;
+            }
+            if (!c.RadialPointerReady()) return;
+            // The original selector uses eight 45-degree sectors and a ninth centre arm.
+            var p = c._p5MenuPointerPixels - new Vector2(Screen.width / 2, Screen.height / 2);
+            float centre = Mathf.Clamp(__instance.m_CenterButtonRadius * Screen.width / Screen.height, 0f, 50f);
+            int index = 8;
+            if (p.sqrMagnitude >= centre * centre)
+            {
+                index = HandRadialSelection.FromDirection(p.x, p.y);
+            }
+            __result = index;
+            if (c._updatingActionsRadial == __instance) c._pointedRadialArm = arms[index];
+        }
+        catch (Exception error) { c.ReportRadialFault(error); }
+    }
+
+    private static Exception FinishRadialInput(Panel_ActionsRadial __instance, Exception __exception)
+    {
+        var c = Instance;
+        if (c == null) return __exception;
+        var arm = c._pointedRadialArm;
+        bool released=c._radialRelease;
+        c._radialRelease=false;
+        c._updatingActionsRadial = null;
+        c._pointedRadialArm = null;
+        try
+        {
+            // Only dispatch when the original update reached its mouse selection branch.
+            if (__exception != null || arm == null || c._radialPointerFault || !__instance.IsEnabled()
+                || __instance.m_RadialDisabled || __instance.m_IsExiting || !arm.gameObject.activeInHierarchy
+                || c._radialActivationFrame == Time.frameCount || Input.GetMouseButtonDown(0)) return __exception;
+            c.SampleMotionControllerInput();
+            bool confirm = c._handRadialSide != 0
+                ? released || c.HandRadialConfirmPressed()
+                : c.RadialPointerReady() && (c._rightTriggerPressedThisFrame || c._rightPrimaryButton.PressedThisFrame);
+            if (!confirm) return __exception;
+            c._radialActivationFrame = Time.frameCount;
+            c.ReleaseP5MenuMouse();
+            c._p5MenuRequiresNeutral = true;
+            if(c._handRadialSide!=0){
+                c._radialAcceptedSector=c._handRadialSector;
+            }
+            if(c.ConfirmRoomArm(__instance,arm))return __exception;
+            c.mealFromWheel=Time.unscaledTime;
+            if(c._handRadialSide<0)c.wheelPlacementUntil=Time.unscaledTime+.55f;
+            // The native category callbacks populate another radial level.
+            // Retain that level after a release; a leaf still closes normally.
+            bool opensLevel=!arm.m_GearItem && arm.m_RadialInfo!=null &&
+                arm.m_RadialInfo.m_RadialElement is Panel_ActionsRadial.RadialType.LightSources
+                    or Panel_ActionsRadial.RadialType.Weapons or Panel_ActionsRadial.RadialType.FirstAid
+                    or Panel_ActionsRadial.RadialType.PlaceItem or Panel_ActionsRadial.RadialType.Food
+                    or Panel_ActionsRadial.RadialType.Drink or Panel_ActionsRadial.RadialType.Navigation
+                    or Panel_ActionsRadial.RadialType.Tools or Panel_ActionsRadial.RadialType.Shelter
+                    or Panel_ActionsRadial.RadialType.GoToRadial;
+            if(c._handRadialSide!=0)c._radialKeepSubmenu=opensLevel && (released || c._radialKeepSubmenu);
+            arm.DoCallbackAction(false);
+            if(!__instance.IsEnabled() || __instance.m_IsExiting)c._radialKeepSubmenu=false;
+        }
+        catch (Exception error) { c.ReportRadialFault(error); }
+        return __exception;
+    }
+
+    private static bool P5MenuProcessMousePrefix(UICamera __instance)
+    {
+        var c = Instance;
+        if (c?._sessionStarted != true || !IsGameObjectActive(c._menuQuad)) return true;
+        if (c.HandRadialOwnsOverlay) return false;
+        try
+        {
+            // Native ProcessMouse is the event-handler gate. Other NGUI cameras
+            // do not acquire this physical edge. Preserve the installed native
+            // Raycast -> ProcessTouch -> ProcessPress/Release widget semantics.
+            if (__instance == null || !__instance.handlesEvents) return false;
+            if (c._titleActive)
+            {
+                c.TitleAim();
+                if (!c._titleTracked && !c._controllerMenuMouseDown) return !c.vrOpen;
+            }
+            c.ProcessP5MenuMouse(__instance);
+            return false;
+        }
+        catch (Exception e)
+        {
+            c._p5MenuPointerValid = false;
+            c._controllerMenuMouseDown = false;
+            if (!c._p5MenuInputFaultLogged)
+            {
+                c._p5MenuInputFaultLogged = true;
+                c.LoggerInstance.Warning($"P5-MENU isolated native input fault: {e.GetType().Name}: {e.Message}");
+            }
+            // Fail open to native desktop UI; camera/controller/hand stages are
+            // unaffected by failure of this optional menu-only input route.
+            return true;
+        }
+    }
+
+    private bool P5MenuHasFocus()
+    {
+        // Windows foreground ownership is not OpenXR action ownership. The
+        // runtime's actual Focused event authorizes XR input; Visible,
+        // Synchronized and loss/stop events revoke it. This path receives only
+        // tracked-controller ray pixels/edges, never a foreign Windows cursor.
+        return _sessionStarted && _sessionFocused && (_titleActive ? _titleTracked : _rightControllerTracked);
+    }
+
+    private UIButton _encounterButton,trackedHover;
+    private GameObject trackedHit;
+    private void TrackMenuButton(GameObject hit){
+        if(hit==trackedHit && (!hit || trackedHover && trackedHover.isActiveAndEnabled && trackedHover.isEnabled))return;
+        trackedHit=hit;
+        var next=hit?hit.GetComponentInParent<UIButton>():null;
+        if(next && (!next.isActiveAndEnabled || !next.isEnabled))next=null;
+        if(trackedHover==next)return;
+        var before=trackedHover;trackedHover=next;
+        if(before && before.isActiveAndEnabled)before.OnHover(false);
+        if(next)next.OnHover(true);
+    }
+
+    // This timed panel polls UIButtonColor.State, not the press target.
+    // Native ProcessMouse normally sends hover transitions before ProcessTouch.
+    private void UpdateEncounterHover(GameObject hit)
+    {
+        UIButton next = null;
+        if (hit != null && _encounterMenuAnchored)
+        {
+            var panel = InterfaceManager.GetPanel<Panel_WeaponPicker>();
+            var grid = panel != null && panel.IsEnabled() ? panel.m_GridItemsList : null;
+            if (grid != null)
+                for (int i = 0; i < grid.Count; i++)
+                {
+                    var item = grid[i];
+                    var button = item != null ? item.m_Button : null;
+                    if (button == null || !button.isActiveAndEnabled || !button.isEnabled) continue;
+                    if (hit == button.gameObject || hit == item.gameObject || hit.transform.IsChildOf(button.transform))
+                    {
+                        next = button;
+                        break;
+                    }
+                }
+        }
+        if (next == _encounterButton) return;
+        var old = _encounterButton;
+        _encounterButton = next;
+        if (old != null && old.isActiveAndEnabled) old.OnHover(false);
+        if (next != null) next.OnHover(true);
+    }
+
+    // In the crafting list NGUI can miss the active row even when the ray
+    // is on its button. Resolve only an otherwise unhandled physical press.
+    private bool _recipePointerFaultLogged;
+    private bool TrySelectVrRecipe(Vector2 pixels)
+    {
+        try
+        {
+            var cam = _desktopUiCamera;
+            if (cam == null || !_vrMenuPanels.Any(s => s.IsOpen && s.Panel != null && s.Panel.name == "Panel_Crafting")
+                || _vrMenuPanels.Any(s => s.IsOpen && s.Panel != null && s.Panel.name != "Panel_Crafting")) return false;
+            var panel = InterfaceManager.GetPanel<Panel_Crafting>();
+            if (panel == null || !panel.IsEnabled()) return false;
+            var list = panel.m_ScrollBehaviour;
+            var recipes = panel.m_FilteredBlueprints;
+            if (list == null || recipes == null) return false;
+            var uv = new Vector3(pixels.x / Screen.width, pixels.y / Screen.height, 0f);
+            BlueprintDisplayItem found = null;
+            foreach (var row in panel.GetComponentsInChildren<BlueprintDisplayItem>(false))
+            {
+                var button = row.m_Button;
+                if (button == null || !button.isActiveAndEnabled || !button.isEnabled) continue;
+                var col = button.GetComponent<Collider>();
+                if (col == null || !col.enabled) continue;
+                var bounds = col.bounds;
+                uv.z = cam.WorldToViewportPoint(bounds.center).z;
+                var point = cam.ViewportToWorldPoint(uv);
+                if (!bounds.Contains(point) || col.GetComponentsInParent<UIPanel>(false).Any(p => !p.IsVisible(point))) continue;
+                if (found != null) return false;
+                found = row;
+            }
+            var bp = found?.GetBlueprintData();
+            if (bp == null) return false;
+            int index = recipes.IndexOf(bp);
+            if (index < 0) return false;
+            list.SetFocused(true);
+            list.SetSelectedIndex(index, false, true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            if (!_recipePointerFaultLogged) LoggerInstance.Warning("VR crafting selection: " + ex.Message);
+            _recipePointerFaultLogged = true;
+            return false;
+        }
+    }
+
+    private void ProcessP5MenuMouse(UICamera camera,bool forceRelease=false)
+    {
+        if (_p5MenuMouseFrame == Time.frameCount && !forceRelease) return;
+        _p5MenuMouseFrame = Time.frameCount;
+        var mouse = UICamera.GetMouse(0);
+        if (mouse == null) return;
+        bool ownsPress = _p5MenuOwnedPressedWidget != null && mouse.pressed == _p5MenuOwnedPressedWidget
+            && mouse.pressTime == _p5MenuOwnedPressTime;
+        if (!_controllerMenuMouseDown && ownsPress)
+        {
+            // The input camera or pointer disappeared before it could dispatch the release.
+            forceRelease = true;
+            _controllerMenuMouseDown = true;
+            _p5MenuRequiresNeutral = true;
+        }
+        else if (!_controllerMenuMouseDown && !ownsPress)
+            _p5MenuOwnedPressedWidget = null;
+        // XR motion callbacks can sample the physical right controller between
+        // the title pointer update and NGUI. The active hand owns this transaction.
+        if(afterLife && !afterLifeReady)_p5MenuRequiresNeutral=true;
+        bool pointerHeld=_titleActive ? _titleHeld : (_rightTriggerHeld || _rightPrimaryButton.Held);
+        bool pointerPressed=_titleActive ? _titlePressed : (_rightTriggerPressedThisFrame || _rightPrimaryButton.PressedThisFrame);
+        if(_p5MenuRequiresNeutral && !pointerHeld)_p5MenuRequiresNeutral=false;
+        var valid = !forceRelease && !_p5MenuRequiresNeutral && _p5MenuPointerValid && P5MenuHasFocus();
+        if(!forceRelease && !_controllerMenuMouseDown && mouse.pressed==null &&
+           VrAction(valid,pointerPressed && pointerHeld,pointerHeld))return;
+        bool touchGrip = _choiceShown && ((_choiceTouch < 0 && _leftGripButton.Held)||(_choiceTouch > 0 && _rightGripButton.Held));
+        bool touchEdge = _choiceShown && ((_choiceTouch < 0 && _leftGripButton.PressedThisFrame)||(_choiceTouch > 0 && _rightGripButton.PressedThisFrame));
+        var held = valid && (_choiceShown ? touchGrip : pointerHeld);
+        var pressed = held && !_controllerMenuMouseDown
+            && (_choiceShown ? touchEdge : pointerPressed)
+            && _p5MouthAttemptFrame != Time.frameCount;
+        var released = _controllerMenuMouseDown && !held;
+        if (mouse.pressed != null && !ownsPress)
+        {
+            // NGUI shares this pointer across input sources. Even a hover tick
+            // writes the current target of an in-progress native drag.
+            if (_controllerMenuMouseDown || pointerHeld)
+                _p5MenuRequiresNeutral = true;
+            _controllerMenuMouseDown = false;
+            _p5MenuOwnedPressedWidget = null;
+            return;
+        }
+        var previousTouch = UICamera.currentTouch;
+        var previousId = UICamera.currentTouchID;
+        var previousKey = UICamera.currentKey;
+        var previousCamera = UICamera.currentCamera;
+        var previousCurrent = UICamera.current;
+        try
+        {
+            UICamera.current = camera;
+            UICamera.currentTouch = mouse;
+            UICamera.currentTouchID = -1;
+            UICamera.currentKey = KeyCode.Mouse0;
+            UICamera.currentScheme = UICamera.ControlScheme.Mouse;
+            var oldPosition = mouse.pos;
+            if (valid)
+            {
+                mouse.lastPos = oldPosition;
+                mouse.pos = _p5MenuPointerPixels;
+                mouse.delta = mouse.pos - oldPosition;
+                UICamera.lastTouchPosition = mouse.pos;
+                if (!UICamera.Raycast(new Vector3(mouse.pos.x, mouse.pos.y, 0f)))
+                    UICamera.hoveredObject = null;
+                mouse.current = UICamera.hoveredObject;
+                if (pressed && !_titleActive && !_choiceShown && mouse.current == null
+                    && _rightTriggerPressedThisFrame && TrySelectVrRecipe(mouse.pos))
+                {
+                    _p5MenuRequiresNeutral = true;
+                    return;
+                }
+            }
+            else
+            {
+                // A lost ray/focus cancels the press, never clicks whichever
+                // foreign OS cursor location happens to be under a widget.
+                mouse.delta = Vector2.zero;
+                mouse.current = null;
+                UICamera.hoveredObject = null;
+            }
+            if (_encounterMenuAnchored || _encounterButton != null)
+                UpdateEncounterHover(mouse.current);
+            else if(!held)TrackMenuButton(valid?mouse.current:null);
+            if (pressed)
+            {
+                if(_choiceShown && _choiceHover>=0)
+                {
+                    _selectionRight=_choiceTouch>=0;
+                    // Reserve the touching hand before the original UI callback.
+                    // Even a fading previous brace may never take that wrist.
+                    if(_boundRight==_selectionRight)_armBlend=0;
+                    _boundRight=!_selectionRight;
+                    _clearCycle=default;_motionContact=default;
+                    var picker=InterfaceManager.GetPanel<Panel_WeaponPicker>();
+                    if(picker!=null && picker.IsEnabled())picker.m_SelectedItemIndex=_choiceHover;
+                }
+                mouse.pressedCam = UICamera.currentCamera;
+                mouse.pressTime = Time.unscaledTime;
+            }
+            else if (mouse.pressed != null && mouse.pressedCam != null)
+                UICamera.currentCamera = mouse.pressedCam;
+            camera.ProcessTouch(pressed, released);
+            if (pressed)
+            {
+                _p5MenuOwnedPressedWidget = mouse.pressed;
+                _p5MenuOwnedPressTime = mouse.pressTime;
+            }
+            if(released)_p5MenuOwnedPressedWidget=null;
+            mouse.last = mouse.current;
+            _controllerMenuMouseDown = held && (_controllerMenuMouseDown || pressed);
+        }
+        finally
+        {
+            UICamera.currentTouch = previousTouch;
+            UICamera.currentTouchID = previousId;
+            UICamera.currentKey = previousKey;
+            UICamera.currentCamera = previousCamera;
+            UICamera.current = previousCurrent;
+        }
+    }
+
+    private void ReleaseP5MenuMouse()
+    {
+        _p5MenuPointerValid = false;
+        if (_encounterButton != null) UpdateEncounterHover(null);
+        TrackMenuButton(null);
+        if(!_controllerMenuMouseDown&&_p5MenuOwnedPressedWidget==null)return;
+        var mouse=UICamera.GetMouse(0);
+        var camera = UICamera.eventHandler;
+        if (camera == null || mouse == null)
+        {
+            _controllerMenuMouseDown = false;
+            _p5MenuRequiresNeutral = true;
+            return;
+        }
+        if (!_controllerMenuMouseDown && mouse.pressed == null)
+        {
+            _p5MenuOwnedPressedWidget = null;
+            return;
+        }
+        // Releasing at the invalid ray clears native Press/Drag ownership.
+        // An actual ray/menu close can occur after its Press in this frame.
+        // Flush one native Release at an invalid target immediately; no click
+        // and no orphaned pressed widget survives into the next UI generation.
+        try{ProcessP5MenuMouse(camera,forceRelease:true);}
+        catch
+        {
+            _controllerMenuMouseDown = false;
+            _p5MenuRequiresNeutral = true;
+        }
+    }
+}

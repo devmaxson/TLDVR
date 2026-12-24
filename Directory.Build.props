@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <Deterministic>true</Deterministic>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <PathMap>$(MSBuildThisFileDirectory)=/_/TLDVR/</PathMap>
+  </PropertyGroup>
+  <Target Name="ValidateLocalGameReferences" BeforeTargets="ResolveAssemblyReferences" Condition="'$(MSBuildProjectExtension)' == '.csproj'">
+    <Error Condition="'$(TLDVRGameDir)' == ''" Text="Set TLDVRGameDir to a compatible local game installation containing the generated MelonLoader references." />
+    <Error Condition="!Exists('$(TLDVRGameDir)/MelonLoader/Il2CppAssemblies/Assembly-CSharp.dll')" Text="Initialize the supported MelonLoader version in your local game before building." />
+  </Target>
+</Project>

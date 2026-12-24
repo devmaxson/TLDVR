@@ -1,0 +1,30 @@
+{
+  "2af6daa4edfbf41b26d22f3c.image": {
+    "pixelSha256": "b1f02b7e50cdcbddc3086f18f8cd62a9ae50033a91f2b05d149fa27fb1ea11df",
+    "size": [
+      1024,
+      1024
+    ]
+  },
+  "8833ae2bd97969e6893a5daa.image": {
+    "pixelSha256": "41ffc7471ed44eebe67513ef84c2409ed4e7a46242a37ac65df9b1445f2a59b4",
+    "size": [
+      1024,
+      1024
+    ]
+  },
+  "Astrid-Haut.fbpng": {
+    "pixelSha256": "97d17c46da7abbb457141d072bc77208e18452db080d03c4b892ca5f3deffd7f",
+    "size": [
+      4096,
+      4096
+    ]
+  },
+  "Mackenzie-Haut.fbpng": {
+    "pixelSha256": "4c4e0a0bebe26fc93efaf5740f3cb5a0caae253563c426f63e06c5070594b226",
+    "size": [
+      4096,
+      4096
+    ]
+  }
+}

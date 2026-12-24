@@ -1,0 +1,154 @@
+{
+  "blender": {
+    "file": "blender-5.1.1-windows-x64.zip",
+    "sha256": "307123caa3bad0c1d04ec373a2f22f622c403eecb34b9c646ede104906b04ced",
+    "size": 414370237,
+    "url": "https://download.blender.org/release/Blender5.1/blender-5.1.1-windows-x64.zip"
+  },
+  "dotnet": {
+    "file": "windowsdesktop-runtime-6.0.36-win-x64.exe",
+    "sha256": "0d20debb26fc8b2bc84f25fbd9d4596a6364af8517ebf012e8b871127b798941",
+    "size": 57380656,
+    "url": "https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/6.0.36/windowsdesktop-runtime-6.0.36-win-x64.exe"
+  },
+  "melonLoader": {
+    "file": "MelonLoader.x64.zip",
+    "sha256": "5b2b2f3d1cd42b59ec886c5bdc2663edae87a0097a4f4a8f58c0965a99dda416",
+    "size": 20155622,
+    "url": "https://github.com/LavaGang/MelonLoader/releases/download/v0.7.3/MelonLoader.x64.zip"
+  },
+  "openXR": {
+    "file": "com.unity.xr.openxr-1.16.1.tgz",
+    "sha256": "7758187377590612370d0bc7917801552a6271d2db77a2b3e439266590f06da5",
+    "size": 41299241,
+    "url": "https://packages.unity.com/com.unity.xr.openxr/-/com.unity.xr.openxr-1.16.1.tgz"
+  },
+  "python": {
+    "file": "python-3.10.11-embed-amd64.zip",
+    "sha256": "608619f8619075629c9c69f361352a0da6ed7e62f83a0e19c63e0ea32eb7629d",
+    "size": 8629277,
+    "url": "https://www.python.org/ftp/python/3.10.11/python-3.10.11-embed-amd64.zip"
+  },
+  "wheels": [
+    {
+      "file": "archspec-0.2.8-py3-none-any.whl",
+      "name": "archspec",
+      "sha256": "86bddef275d9660fe4dee2cee969b946eccfbece19aab77341e6c1d674960d5c",
+      "size": 87831,
+      "url": "https://files.pythonhosted.org/packages/13/da/cb0745ee3bc00d0e8da95e3b53a66914acf7dd488fd13eac8ab929be3444/archspec-0.2.8-py3-none-any.whl",
+      "version": "0.2.8"
+    },
+    {
+      "file": "astc_encoder_py-0.1.12-cp37-abi3-win_amd64.whl",
+      "name": "astc-encoder-py",
+      "sha256": "a45d375fc6b0ff2cd3d772aab3eef19a6b7f3e067306e11fab37820ea9576121",
+      "size": 2533265,
+      "url": "https://files.pythonhosted.org/packages/81/36/9c36fdcedc314f514298f602661518a1525bcb37d81c1197fc290bce8484/astc_encoder_py-0.1.12-cp37-abi3-win_amd64.whl",
+      "version": "0.1.12"
+    },
+    {
+      "file": "attrs-26.1.0-py3-none-any.whl",
+      "name": "attrs",
+      "sha256": "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309",
+      "size": 67548,
+      "url": "https://files.pythonhosted.org/packages/64/b4/17d4b0b2a2dc85a6df63d1157e028ed19f90d4cd97c36717afef2bc2f395/attrs-26.1.0-py3-none-any.whl",
+      "version": "26.1.0"
+    },
+    {
+      "file": "brotli-1.2.1-cp310-cp310-win_amd64.whl",
+      "name": "brotli",
+      "sha256": "228abf241b39925450ea5046cbd8bc88ae1b91cd229037b0e194409df4ef2f4a",
+      "size": 370958,
+      "url": "https://files.pythonhosted.org/packages/df/a2/f08530dd6155467944cb86883b19979bed548475193b95200a2ecf8bea95/brotli-1.2.1-cp310-cp310-win_amd64.whl",
+      "version": "1.2.1"
+    },
+    {
+      "file": "etcpak-0.9.15-cp37-abi3-win_amd64.whl",
+      "name": "etcpak",
+      "sha256": "669d902eeb774bc6d4df226183c09c3d03c9fc0f47b4c0c20030fc2b39eec2f2",
+      "size": 1132728,
+      "url": "https://files.pythonhosted.org/packages/65/d5/6659ba74d4fec78a46dcf4ae6780c6fac34acf041c8e4d63bba709995a4d/etcpak-0.9.15-cp37-abi3-win_amd64.whl",
+      "version": "0.9.15"
+    },
+    {
+      "file": "fmod_toolkit-0.1.3-cp38-abi3.abi3t-win_amd64.whl",
+      "name": "fmod-toolkit",
+      "sha256": "a56432c291d0cfbf9e88dcb94e144bc9f244672590871398f8e1891d5d6f3c2e",
+      "size": 795709,
+      "url": "https://files.pythonhosted.org/packages/d2/3d/0bc89ec60114514bae299c589ebece9b46361e6f6b64d521f905a029b855/fmod_toolkit-0.1.3-cp38-abi3.abi3t-win_amd64.whl",
+      "version": "0.1.3"
+    },
+    {
+      "file": "fsspec-2026.9.0-py3-none-any.whl",
+      "name": "fsspec",
+      "sha256": "8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f",
+      "size": 221738,
+      "url": "https://files.pythonhosted.org/packages/6c/c0/a98505f18594f1bce828bb159cec0fcf9860562f1a2c85913409fc8f3d9e/fsspec-2026.9.0-py3-none-any.whl",
+      "version": "2026.9.0"
+    },
+    {
+      "file": "lz4-4.4.5-cp310-cp310-win_amd64.whl",
+      "name": "lz4",
+      "sha256": "7c4e7c44b6a31de77d4dc9772b7d2561937c9588a734681f70ec547cfbc51ecd",
+      "size": 99492,
+      "url": "https://files.pythonhosted.org/packages/ca/35/c3c0bdc409f551404355aeeabc8da343577d0e53592368062e371a3620e1/lz4-4.4.5-cp310-cp310-win_amd64.whl",
+      "version": "4.4.5"
+    },
+    {
+      "file": "numpy-2.2.6-cp310-cp310-win_amd64.whl",
+      "name": "numpy",
+      "sha256": "f0fd6321b839904e15c46e0d257fdd101dd7f530fe03fd6359c1ea63738703f3",
+      "size": 12904620,
+      "url": "https://files.pythonhosted.org/packages/a3/dd/4b822569d6b96c39d1215dbae0582fd99954dcbcf0c1a13c61783feaca3f/numpy-2.2.6-cp310-cp310-win_amd64.whl",
+      "version": "2.2.6"
+    },
+    {
+      "file": "opencv_python_headless-4.12.0.88-cp37-abi3-win_amd64.whl",
+      "name": "opencv-python-headless",
+      "sha256": "86b413bdd6c6bf497832e346cd5371995de148e579b9774f8eba686dee3f5528",
+      "size": 38923559,
+      "url": "https://files.pythonhosted.org/packages/f2/35/0858e9e71b36948eafbc5e835874b63e515179dc3b742cbe3d76bc683439/opencv_python_headless-4.12.0.88-cp37-abi3-win_amd64.whl",
+      "version": "4.12.0.88"
+    },
+    {
+      "file": "pillow-12.3.0-cp310-cp310-win_amd64.whl",
+      "name": "pillow",
+      "sha256": "300557495eb45ebb8aec96c2da9c4be642fbf7cd937278b4013ba894ea8eb0eb",
+      "size": 7226887,
+      "url": "https://files.pythonhosted.org/packages/48/7c/8fa0039574c476d7c6fa57dd7c32a130436877c6ec1e5ce1cc8ec44878c1/pillow-12.3.0-cp310-cp310-win_amd64.whl",
+      "version": "12.3.0"
+    },
+    {
+      "file": "pyfmodex-0.7.2-py3-none-any.whl",
+      "name": "pyfmodex",
+      "sha256": "1c42112b788e80ee7b4b57ae25bbbc0a98eb1e32a8e7c9e1246698cdf72efa9d",
+      "size": 126703,
+      "url": "https://files.pythonhosted.org/packages/2c/7b/f7fdcdf6a6e8fd951c41e91baae8c1cecfffc2ed3199157afd6ab5728716/pyfmodex-0.7.2-py3-none-any.whl",
+      "version": "0.7.2"
+    },
+    {
+      "file": "scipy-1.15.3-cp310-cp310-win_amd64.whl",
+      "name": "scipy",
+      "sha256": "9d61e97b186a57350f6d6fd72640f9e99d5a4a2b8fbf4b9ee9a841eab327dc13",
+      "size": 41259201,
+      "url": "https://files.pythonhosted.org/packages/d1/84/55bc4881973d3f79b479a5a2e2df61c8c9a04fcb986a213ac9c02cfb659b/scipy-1.15.3-cp310-cp310-win_amd64.whl",
+      "version": "1.15.3"
+    },
+    {
+      "file": "texture2ddecoder-1.0.6-cp310-cp310-win_amd64.whl",
+      "name": "texture2ddecoder",
+      "sha256": "2bcaa9a37ff903e08241a925aaee8782abdc62ed79a014e5147c9c1cbe7f4fbf",
+      "size": 64554,
+      "url": "https://files.pythonhosted.org/packages/80/88/3daaaa41ffd4efe15ecd3478eec668b3e1e7122a2b4bc20e0234338f527d/texture2ddecoder-1.0.6-cp310-cp310-win_amd64.whl",
+      "version": "1.0.6"
+    },
+    {
+      "file": "unitypy-1.24.2-cp310-cp310-win_amd64.whl",
+      "name": "unitypy",
+      "sha256": "2430d6ec87cb0ccfc5a007c8f3e3a1bac7eb12deb9ed1ea72a62046d30342b66",
+      "size": 493587,
+      "url": "https://files.pythonhosted.org/packages/e4/ac/1ceab5ead47df1ff6907fa78fd342557032118460e618b552ebaba40d573/unitypy-1.24.2-cp310-cp310-win_amd64.whl",
+      "version": "1.24.2"
+    }
+  ]
+}

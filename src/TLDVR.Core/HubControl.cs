@@ -1,0 +1,193 @@
+using TLDVR.FullBodyTrial;
+using UnityEngine;
+using UnityEngine.XR;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Object=UnityEngine.Object;
+namespace TLDVR.Core;
+public sealed partial class CoreMod
+{
+    private bool _swapTitleRoom,_turnNeutral,_lateHubFault,_hubBodyFault;
+    private readonly VrTurn _turnHub=new();
+    private TitleRoom _pendingRoom;
+    private float _pendingSince;
+    private void UpdateRoomSelection(){
+        if(!_swapTitleRoom)return;
+        _swapTitleRoom=false;
+        _pendingRoom?.Dispose();
+        _pendingRoom=new TitleRoom(TitleObject,msg=>LoggerInstance.Msg("VR-TITLE "+msg),VrRoom()==1,VrRoom()==2);
+        _pendingRoom.WarmLight();_pendingSince=Time.realtimeSinceStartup;
+    }
+    private void UpdatePendingRoom(){
+        var next=_pendingRoom;if(next==null)return;
+        next.Animate(Time.realtimeSinceStartup);
+        if(!next.Empty && (!next.Anchor || !next.Anchor.gameObject.activeSelf)){
+            if(Time.realtimeSinceStartup-_pendingSince>20f){
+                next.Dispose();_pendingRoom=null;LoggerInstance.Warning("VR-TITLE room switch timed out");
+            }
+            return;
+        }
+        StopTitleAudio();_titleAudioFault=false;
+        var old=_art;_art=next;_pendingRoom=null;
+        if(_rim)_rim.SetActive(!next.Empty);
+        if(_titleEye)_titleEye.backgroundColor=next.Empty?Color.black:next.CaveSelected?new Color(.64f,.77f,.84f):new Color(.12f,.18f,.24f);
+        if(old.Anchor){old.Anchor.gameObject.SetActive(false);Object.Destroy(old.Anchor.gameObject);}
+        old.Dispose();
+        LoggerInstance.Msg("VR-TITLE room switched "+VrRoom());
+    }
+    private void TurnInTitle(){
+        if(!_titleAligned || !_sessionFocused || _titleOutside || _titleHit || _titleHeld || OptionUnderPointer ||
+            !TryReadControllerPose(_rightControllerDeviceId,out _,out _) ||
+            !TryGetNativeXrVector2(_rightControllerDeviceId,"Primary2DAxis",out var v)){
+            _turnNeutral=false;_turnHub.Reset();return;
+        }
+        if(Mathf.Abs(v.x)<.3f && Mathf.Abs(v.y)<.45f)_turnNeutral=true;
+        if(!_turnNeutral)return;
+        float dt=Mathf.Min(.05f,Time.unscaledDeltaTime);
+        float step=vrPrefs[7]==0?Mathf.Sign(v.x)*Mathf.InverseLerp(.21f,1,Mathf.Abs(v.x))*vrPrefs[1]*1.15f*dt:
+            _turnHub.Advance(v.x,v.y,dt,vrPrefs[7],vrPrefs[8],vrPrefs[9]);
+        if(step==0)return;
+        var head=InputTracking.GetLocalPosition(XRNode.CenterEye);
+        var pivot=_titleAxes*(head-_titleOrigin);
+        _titleAxes=Quaternion.Euler(0,step,0)*_titleAxes;
+        _titleOrigin=head-Quaternion.Inverse(_titleAxes)*pivot;
+        ResetMenuPointerSmoothing();
+    }
+    // XR dispatches Application.onBeforeRender during title presentation.
+    // Camera delegates are not guaranteed for the tracked stereo output.
+    private int hubLate,hubUpdated,hubMoved,hubLateFrame=-1;
+    private float hubMaxChange,hubMaxPosition;
+    private void ArmHubTracking(){
+        hubLate=hubUpdated=hubMoved=0;hubLateFrame=-1;
+        hubMaxChange=hubMaxPosition=0;
+    }
+    private void StopHubTracking(){
+        LoggerInstance.Msg(FormattableString.Invariant($"VR-TITLE tracking late={hubLate} revised={hubUpdated} turned={hubMoved} maxDeg={hubMaxChange:F3} maxMm={hubMaxPosition*1000:F3}"));
+    }
+    private bool ReadTitleHead(out Vector3 pos,out Quaternion rot){
+        if(!TryGetPresentationHeadPose(out pos,out rot) || !float.IsFinite(pos.sqrMagnitude)
+            || !(Quaternion.Dot(rot,rot) is >.9f and <1.1f))return false;
+        rot=rot.normalized;
+        return true;
+    }
+    private void RefreshTitleTracking(){
+        if(_lateHubFault||!_titleAligned||!_titleEye||hubLateFrame==Time.frameCount)return;
+        if(!ReadTitleHead(out var pos,out var rot))return;
+        hubLateFrame=Time.frameCount;
+        var t=_titleEye.transform;
+        var point=_titleAxes*(pos-_titleOrigin);
+        var orientation=_titleAxes*rot;
+        float delta=Quaternion.Angle(orientation,t.localRotation);
+        float shift=Vector3.Distance(point,t.localPosition);
+        hubLate++;
+        if(delta>.05f || shift>.0001f)hubUpdated++;
+        if(Quaternion.Angle(orientation,Quaternion.identity)>10)hubMoved++;
+        hubMaxChange=Mathf.Max(hubMaxChange,delta);
+        hubMaxPosition=Mathf.Max(hubMaxPosition,shift);
+        t.SetLocalPositionAndRotation(point,orientation);
+        if(!_sessionFocused)return;
+        if(!_hadTitleHands || _titleOutside || _titleHandFault)return;
+        for(int i=0;i<2;i++){
+            var h=titleHands[i]; if(!h || !h.activeSelf)continue;
+            if(!TryReadControllerPose(i==1?_rightControllerDeviceId:_leftControllerDeviceId,out var p,out var q))continue;
+            if(!float.IsFinite(p.sqrMagnitude) || !(Quaternion.Dot(q,q) is >.9f and <1.1f))continue;
+            h.transform.SetLocalPositionAndRotation(_titleAxes*(p-_titleOrigin),
+                _titleAxes*q.normalized*(i==1?RightHandGripRotationOffset:LeftHandGripRotationOffset));
+        }
+    }
+
+    private sealed class HubFingers {
+        internal Mesh Mesh; internal MeshRenderer Draw;
+        internal Vector3[] Open,Grip,Index,Thumb,Live;
+        internal Il2CppStructArray<Vector3> Buffer;
+        internal Vector3 Last=new(-1,-1,-1);
+        internal void Bend(Vector3 values){
+            if((values-Last).sqrMagnitude<.00005f)return;
+            Last=values;
+            for(int j=0;j<Grip.Length;j++)
+                Live[j]=Open[j]+Grip[j]*values.x+Index[j]*values.y+Thumb[j]*values.z;
+            for(int j=0;j<Live.Length;j++)Buffer[j]=Live[j];
+            Mesh.vertices=Buffer;
+            Mesh.RecalculateNormals();
+        }
+    }
+    private readonly HubFingers[] hubFingers=new HubFingers[2];
+    private readonly Vector3[] hubCurl=new Vector3[2];
+    private TrialRig hubRig;
+    private Wardrobe hubWear;
+    private readonly Quaternion[][] hubDeltas={new Quaternion[15],new Quaternion[15]};
+    private void ReleaseTitleBody(){
+        hubRig?.Dispose();hubWear?.Dispose();hubRig=null;hubWear=null;_hubBodyFault=false;
+        hubFingers[0]=hubFingers[1]=null;_lateHubFault=false;
+    }
+    private void UpdateHubAvatar(){
+        if(!_hadTitleHands)return;
+        bool whole=trialEnabled && trialFull && !_hubBodyFault && !_titleOutside;
+        for(int i=0;i<2;i++){
+            var h=titleHands[i];
+            if(!h || !h.activeSelf)continue;
+            var id=i==0?_leftControllerDeviceId:_rightControllerDeviceId;
+            TryGetNativeXrFloat(id,"Grip",out float g);TryGetNativeXrFloat(id,"Trigger",out float t);
+            var target=new Vector3(Mathf.Clamp01(g),Mathf.Clamp01(Mathf.Max(g,t)),Mathf.Clamp01(g));
+            hubCurl[i]=Vector3.MoveTowards(hubCurl[i],target,Time.unscaledDeltaTime*13);
+            if(!whole)hubFingers[i]?.Bend(hubCurl[i]);
+        }
+        try{
+            if(whole){
+                if(hubRig==null){
+                    hubWear=new Wardrobe("Mackenzie",TrialResource);
+                    hubRig=new TrialRig(hubWear,VrUiLayer);
+                    Object.DontDestroyOnLoad(hubRig.Root.gameObject);
+                    if(!hubRig.Dress(23))throw new InvalidOperationException("No starter outfit");
+                    hubRig.SetLiveEyeHeight(1.58f,true);
+                    LoggerInstance.Msg("VR-TITLE body ready");
+                }
+                var head=_titleEye.transform;
+                var floor=head.position;floor.y=_shelter.transform.position.y-1.58f;
+                hubRig.SetMode(true,false);
+                hubRig.EncounterReachEye=head.position;
+                var forward=Vector3.ProjectOnPlane(head.forward,Vector3.up);
+                if(forward.sqrMagnitude<.01f)forward=Vector3.forward;else forward.Normalize();
+                // Follow a cross-body reach with the shoulders while the headset and ray stay tracked.
+                for(int side=0;side<2;side++){
+                    var hand=titleHands[side];if(!hand||!hand.activeSelf)continue;
+                    var delta=hand.transform.position-head.position;
+                    float cross=Vector3.Dot(delta,Vector3.Cross(Vector3.up,forward))*(side==1?-1:1);
+                    float reach=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.08f,.50f,cross));
+                    if(reach>0f)forward=Quaternion.AngleAxis((side==1?-34f:34f)*reach,Vector3.up)*forward;
+                }
+                hubRig.PlaceTrackedBody(head.position,forward,floor,_p5AppSpaceGeneration,1,vrPrefs.Seated);
+                hubRig.MoveLowerBody(head.position.y-floor.y,Time.unscaledDeltaTime,head.position,Mathf.Max(0,-head.forward.y),0);
+                for(int i=0;i<2;i++){
+                    var h=titleHands[i];
+                    var a=hubWear.Actor.hands[i];
+                    for(int j=0;j<15;j++){
+                        float flex=j<3?hubCurl[i].z:j<6?hubCurl[i].y:hubCurl[i].x;
+                        hubDeltas[i][j]=Quaternion.AngleAxis(flex*(j<3?28f:65f),MeshValues.At(a.curlAxes,j));
+                    }
+                    if(!h || !h.activeSelf)hubRig.RestFreeArm(i,hubDeltas[i],Time.unscaledDeltaTime);
+                    else {
+                        // Extremely long crossed rays can take a hand beyond the shoulder's reach.
+                        // Keep the visual arm in front of the eye. Do not bend the actual ray.
+                        var reach=head.InverseTransformPoint(h.transform.position);
+                        float across=(i==1?-1:1)*reach.x;
+                        float weight=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.235f,.51f,across))*
+                            Mathf.SmoothStep(0,1,Mathf.InverseLerp(.46f,.69f,reach.magnitude));
+                        Vector3? wrist=null;
+                        if(weight>0){
+                            var constrained=new Vector3((i==1?-1:1)*.19f,Mathf.Min(-.163f,reach.y),Mathf.Max(.442f,reach.z));
+                            wrist=head.TransformPoint(Vector3.Lerp(reach,constrained,weight));
+                            if(_rightControllerRay && _rightControllerRay.enabled && _pointLeft==(i==0))
+                                _rightControllerRay.SetPosition(0,wrist.Value+h.transform.rotation*fingerTip[i]);
+                        }
+                        hubRig.PoseTrackedArm(i,h.transform,null,hubDeltas[i],wrist,null,Time.unscaledDeltaTime,false,null);
+                    }
+                }
+            }else if(hubRig?.FullBody==true)hubRig.SetMode(false,false);
+        }catch(Exception e){
+            _hubBodyFault=true;whole=false;
+            if(hubRig!=null)hubRig.SetMode(false,false);
+            LoggerInstance.Warning("VR-TITLE body fallback "+e);
+        }
+        foreach(var f in hubFingers)if(f?.Draw!=null && f.Draw.enabled==whole)f.Draw.enabled=!whole;
+    }
+}
