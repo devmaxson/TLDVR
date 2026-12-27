@@ -6,12 +6,12 @@ TLDVR is a free, unofficial PC VR mod for The Long Dark (Survival Mode) by **dev
 
 ## Download
 
-[Download TLDVR](https://github.com/devmaxson/TLDVR/releases)
+[Download TLDVR](https://github.com/devmaxson/TLDVR/releases) · [Controls](#controls) · [Bugs and feedback](#bugs-and-feedback)
 
 ## Installation
 
-1. Download the latest setup `.exe` from the [Releases page](https://github.com/devmaxson/TLDVR/releases).
-2. Run the setup and select your game folder.
+1. Close the game and download the latest setup `.exe` under **Assets** on the [Releases page](https://github.com/devmaxson/TLDVR/releases).
+2. Run the setup and select your game folder. To find it, right-click **The Long Dark** in your Steam Library and choose **Manage → Browse local files**. If you already have TLDVR installed, choose **Update**.
 3. Connect your headset and launch The Long Dark through Steam.
 4. In **Survival → VR Options**, choose **Standing** or **Seated**. Look straight ahead in your usual playing position, select **Calibrate height**, then **Apply**.
 
@@ -19,9 +19,9 @@ On first install, setup downloads about 590 MB of tools, including portable Blen
 
 ### Troubleshooting
 
-**Game starts in flatscreen?** Connect your headset before launching the game. If you use SteamVR, check that it is running and set as your OpenXR runtime. Remove `--no-mods` from Steam launch options if present. Run setup again, check the game folder and choose **Repair**. If it still starts flat, see **Bugs and feedback** below.
+**Game starts in flatscreen?** Connect your headset before launching the game. If you use SteamVR, check that it is running and set as your OpenXR runtime. Remove `--no-mods` from Steam launch options if present. Run setup again, check the game folder and choose **Repair**. If it still starts flat, see [Bugs and feedback](#bugs-and-feedback).
 
-**Having trouble picking things up from the floor?** While seated, click the right stick to crouch, then lower your hand and grip the item. If the floor feels too low while standing, check your VR floor level and calibrate again.
+**Having trouble picking things up from the floor?** While seated, click the right stick to crouch, then lower your hand and grip the item. If the floor feels too low while standing, check your VR floor level and calibrate again. You can also add up to 15 cm of **Interaction reach** on page 2 of **VR Options**.
 
 **Windows blocked access to a folder?** Open **Windows Security → Protection history**. If the alert says **Controlled folder access** and shows the TLDVR setup you downloaded here trying to write to your game folder, you can choose **Allow on device** for that setup and run it again. If a different app was blocked, include a screenshot of the alert in your report.
 
@@ -36,6 +36,8 @@ On first install, setup downloads about 590 MB of tools, including portable Blen
 
 </details>
 
+### Updating or removing TLDVR
+
 Run the latest setup and choose **Update** or **Repair**. Updates can reuse verified VR models.
 
 For a clean install, choose **Remove mod** even if an update is available. Tick **Remove personal VR settings** and confirm with **Remove mod**. Your game saves stay intact. Reopen setup and choose **Install**.
@@ -49,17 +51,25 @@ For a clean install, choose **Remove mod** even if an update is available. Tick 
 
 ## Controls
 
-The controls below use Quest button names. VR Options shows the button reported by OpenXR when available. Start with empty hands.
+The controls below use Quest button names. Your OpenXR bindings may be different. Check the button shown next to **Back** in **VR Options**.
+
+- **Valve Index** - Use left **A** for **X** and left **B** for **Y**. No change on the right.
+- **HP Reverb G2** - Same as Quest. **X/Y** on the left, **A/B** on the right.
 
 | Action | Controls |
 | --- | --- |
-| Move / turn | Left stick to walk, right stick to turn. Click the left stick to sprint and the right stick to crouch. |
-| Inventory | Press **X**. Use **Left Grip** and **Right Grip** to switch tabs. |
-| Radial menu | Hold **Y**, move your left hand towards an option, then release **Y** to select it. |
-| Pick up / put away | Reach for an item and hold **Grip**. Move it just behind your shoulder and release **Grip** to put it in your backpack. |
+| Move / turn | Left stick to walk, right stick to turn. Hold the left stick in to sprint, or click it once if you have toggle sprint enabled. Click the right stick to crouch or stand up. |
+| Inventory | Press **X** with your left hand free. If only your right hand is free, press **A** instead. Use **Left Grip** and **Right Grip** to switch tabs. |
+| Radial menu | With your left hand free, hold **Y**, move your hand towards an option and release **Y** to select it. |
+| Pick up / put away | Reach for an item and hold **Grip**. Move it just behind your shoulder. Release **Grip** when you feel the vibration to put it in your backpack. |
 | Search a container | Bring your hand to it and hold **Trigger** until the circle fills. |
-| Recalibrate | Stand or sit upright, look straight ahead and hold **X + Y** together for about a second. |
+| Recalibrate | Empty both hands, stand or sit upright and look straight ahead. Hold **X + Y** on the left controller for just over a second (**A + B** on Valve Index). |
+| Menus / map | Move the left stick to navigate. Point with your right hand and hold **Trigger** or **A** to drag a slider. Move the right stick up or down to scroll or zoom. |
 | Save VR settings | Point at **Apply** and press **Trigger** or **A**. Press **B** or point at **Back** and press **Trigger** to leave without saving. |
+
+**Food and drinks**
+
+Hold **Grip** and bring the item to your mouth. Keep it there until you're done or move it away to stop.
 
 **Wood matches and paper matches**
 
@@ -69,13 +79,31 @@ The controls below use Quest button names. VR Options shows the button reported 
 
 Selecting **Use** in your inventory puts the closed wooden box in your hand. Press **Trigger** to open it.
 
+**Bow**
+
+Hold the bow with **Grip**. Reach over your shoulder with your free hand and hold **Trigger** to take an arrow. Keep holding **Trigger** as you bring the arrow to the string and draw the bow. Release **Trigger** to shoot.
+
+**Rifle, revolver and flare gun**
+
+Keep holding **Grip**. To aim, hold **X** if the gun is in your left hand or **A** if it's in your right. Press **Trigger** to fire.
+
+**Rifle**
+
+Hold **Grip** at the front of the rifle with your free hand to steady it. To work the bolt, let go of the front, hold **Grip** or **Trigger** on the bolt, pull it all the way back, push it forward and let go.
+
 **Revolver**
 
-Hold **B** on your right controller or **Y** on your left, using the hand holding the revolver. Move that hand about 8 cm to the gun’s left to swing the cylinder open. Release the button. With your free hand, hold **Trigger** at your ammo pouch to take a round. Guide it into an empty chamber from behind, then let go of **Trigger**. To close the cylinder, hold the same button and move the gun back to the right.
+Hold **B** on your right controller or **Y** on your left, using the hand holding the revolver. Move that hand about 8 cm to the gun’s left to swing the cylinder open. Release the button and point the barrel up for a quarter of a second to eject the empty casings.
+
+With your free hand, hold **Trigger** at your ammo pouch to take a round. Guide it into an empty chamber from behind, then let go of **Trigger**. To close the cylinder, hold the same button and move the gun back to the right.
+
+**Flare gun**
+
+Hold **Trigger** on the barrel with your free hand and tilt it open. Let go, take a flare round from your pouch and put it in. Grab the barrel with **Trigger** again to close it.
 
 **Pause and menus**
 
-Press **Menu** on the left controller. If Steam Link opens its dashboard, keep both hands empty and hold **A** on the right controller for about a second. Release it before choosing anything. Point with the right hand and press **Trigger** or **A** to select. Press **B** to go back. When you see **Cancel** while eating or drinking, press **B** or point at **Cancel** and press **Trigger**. Choose **Quit** in the pause menu to return to the main menu.
+Press **Menu** on the left controller. If you don't have a **Menu** button or it opens the Steam Link dashboard, keep both hands empty and hold **A** on the right controller for about a second. Release it before choosing anything. Point with the right hand and press **Trigger** or **A** to select. Press **B** to go back. When you see **Cancel** while eating or drinking, press **B** or point at **Cancel** and press **Trigger**. Choose **Quit** in the pause menu to return to the main menu.
 
 **Throwing stones**
 
@@ -91,7 +119,7 @@ To scoop snow, tilt the container onto its side. Push the open rim through the s
 
 **VR Options**
 
-Use the arrows at the top to switch pages. You can hide the interaction dot or change how far the stick moves before it responds. Progress rings still show a dot in the centre. New profiles start with **50%** hand smoothing. Lower it for a faster response, or raise it for steadier hands. Choose **Apply** to save.
+Use the arrows at the top to switch pages. You can hide the interaction dot or change how far the stick moves before it responds. Progress rings still show a dot in the centre. New profiles start with **50%** hand smoothing. Raise it for steadier hands or set it to **0%** if you want your hands to respond right away. Choose **Apply** to save.
 
 These controls are on the second page. Hand selection is the default for the radial menu.
 
@@ -105,23 +133,29 @@ These controls are on the second page. Hand selection is the default for the rad
 
 **Adjusting holsters**
 
-With both hands empty, hold **Grip** still on a holster for two seconds. After the pulse, move it and release **Grip** to save. To draw an item, pull it out straight away. You can store your bow over your left shoulder.
+Hold **Grip** on a holstered item and pull it out straight away. Release **Grip** over the matching slot to put it back. You can holster your bow over either shoulder as long as the slot is free.
+
+To adjust a holster, empty both hands and hold **Grip** still on the holster for two seconds. Once you feel the vibration, move or rotate it and release **Grip** to save.
 
 ## Known issues
 
-- Opening the journal from the map or recipe book can freeze the VR image while the game keeps running. This has happened with Virtual Desktop. If you run into it, please include your OpenXR runtime in your report.
+- Opening the journal can sometimes freeze the image in your headset while the game keeps running. I would avoid the journal for now. If it happens to you, please let me know which OpenXR runtime you're using.
 - The first match can cause a brief hitch. With paper matches, the strike guide can pull your hand off course.
 - Lighting a torch at a fire can turn your view. You may need to press **Trigger** to light it.
 
 ## Bugs and feedback
 
-If you run into any bugs or have feedback, use [GitHub Issues](https://github.com/devmaxson/TLDVR/issues) or the [feedback form](https://forms.gle/FPMnAEhFVU151SUn8).
+If you find a bug, please post it on [my Discord](https://discord.gg/KzWw8BFdrS) in `#help-and-bugs` if you can. It's easier for me to keep track of everything there. For ideas and feedback, use `#ideas-and-feedback`.
+
+You can still use [GitHub Issues](https://github.com/devmaxson/TLDVR/issues) or the [feedback form](https://forms.gle/FPMnAEhFVU151SUn8). One report is enough. If someone already reported the same issue on Discord or GitHub, just add your info there.
 
 ### What to attach
 
 **Setup failed?** Paste the error message or attach a screenshot of the error. You don't need a game log.
 
-**Something went wrong in VR?** Tell me what you were doing and whether the headset and monitor showed the same thing. One log is enough.
+**Something went wrong in VR?** Which headset are you using and how are you connected to your PC? Please include your TLDVR and game versions and any other mods you use. Tell me what you did right before it happened, if you can reproduce it and whether you saw the same thing on your monitor and in your headset. A short video helps if it's something I need to see in VR.
+
+Since 0.9.2, please use the TLDVR log even if the feedback form asks for `MelonLoader/Latest.log`. One log is enough.
 
 1. Close the game after the problem and leave it closed.
 2. In your Steam Library, right-click **The Long Dark** and choose **Manage → Browse local files**.
@@ -131,7 +165,7 @@ TLDVR automatically keeps the last minute of VR activity and saves extra context
 
 **Game crashed before TLDVR started, or no report for that session?** In the game folder, open **MelonLoader** and use **Latest.log** from that session. If that's missing too, press **Windows + R**, paste `%USERPROFILE%\AppData\LocalLow\Hinterland\TheLongDark` and press **Enter**. Look for **Player.log** there.
 
-Check files for personal details before sharing them. If you can't find a log, you can still report the bug.
+Please remove any personal info from logs and screenshots before sharing them publicly. If you can't find a log, you can still report the bug.
 
 Have fun and stay warm!
 
