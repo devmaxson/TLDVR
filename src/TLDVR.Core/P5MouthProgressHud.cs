@@ -47,11 +47,57 @@ public sealed partial class CoreMod
     {
         try{
             var bar=InterfaceManager.GetPanel<Panel_GenericProgressBar>();
-            if(bar && IsMealPanel(bar.transform))return true;
+            if(bar && IsMealPanel(bar.transform)){
+                if(mealVisible && _menuWasOpen && _sessionFocused && _rightSecondaryButton.PressedThisFrame)
+                    TryCancelMeal();
+                return true;
+            }
         }catch{}
         mealPanel=null;mealCallback=IntPtr.Zero;
         return false;
     }
+    private bool TryCancelMeal()
+    {
+        if(!MealProgressActive || !mealPanel.CanUserCancelAction())return false;
+        if(mealMenuCancelFrame!=Time.frameCount){
+            mealMenuCancelFrame=Time.frameCount;
+            mealPanel.MarkForCancel();
+        }
+        return true;
+    }
+
+    private bool ClickMealBack(GameObject hovered,Vector2 pixel)
+    {
+        if(!mealVisible || !_menuWasOpen || !MealProgressActive)return false;
+        try{
+            if(_mealBackButton && _mealBackButton.activeInHierarchy){
+                if(hovered && (hovered==_mealBackButton || hovered.transform.IsChildOf(_mealBackButton.transform)))
+                    return TryCancelMeal();
+                // NGUI can leave the label visible while the inventory collider
+                // is disabled. Only accept hits inside that visible button.
+                var label=_mealBackLabel ? _mealBackLabel : _mealBackButton.GetComponentInChildren<UILabel>();
+                if(!label || !label.isActiveAndEnabled || label.finalAlpha<=.01f)return false;
+                var camera=NGUITools.FindCameraForLayer(label.gameObject.layer);
+                if(!camera)return false;
+                var corners=label.worldCorners;
+                var a=camera.WorldToScreenPoint(corners[0]);
+                var b=camera.WorldToScreenPoint(corners[2]);
+                float margin=Mathf.Min(Screen.height*.012f,12f);
+                if(Mathf.Abs(pixel.x-(a.x+b.x)*.5f)<=Mathf.Abs(a.x-b.x)*.5f+margin &&
+                   Mathf.Abs(pixel.y-(a.y+b.y)*.5f)<=Mathf.Abs(a.y-b.y)*.5f+margin)
+                    return TryCancelMeal();
+            }else if(mealCancel?.Root && mealCancel.Root.activeInHierarchy && _rightControllerAimAnchor){
+                var plane=mealCancel.Root.transform;
+                var ray=new Ray(_rightControllerAimAnchor.position,_rightControllerAimAnchor.forward);
+                if(new Plane(plane.forward,plane.position).Raycast(ray,out var distance)){
+                    var local=plane.InverseTransformPoint(ray.GetPoint(distance));
+                    if(Mathf.Abs(local.x)<=210 && Mathf.Abs(local.y)<=30)return TryCancelMeal();
+                }
+            }
+        }catch{ /* A missing visual must not block native input. */ }
+        return false;
+    }
+
     private Panel_Inventory _mealBackInventory;
     private GameObject _mealBackButton;
     private GenericButtonMouseSpawner _mealBackSpawner;
@@ -63,7 +109,7 @@ public sealed partial class CoreMod
         var c=Instance;
         if(c==null || !c.MealProgressActive || !c._menuWasOpen ||
            c._mealBackInventory!=__instance || !c.mealPanel.CanUserCancelAction())return true;
-        c.mealPanel.MarkForCancel();
+        c.TryCancelMeal();
         return false;
     }
     private void RestoreInventoryCancelButton(){

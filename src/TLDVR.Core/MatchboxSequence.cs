@@ -11,6 +11,7 @@ public sealed class MatchboxSequence(StrikerStrip strip)
     private bool _rightBoxHand;
     private int _boxId;
     private int _stripSide;
+    public bool InContact => _stroke?.InContact == true;
     public MatchPhase Phase { get; private set; }
 
     public bool TryOpen(int boxId, bool rightHand, int units, bool triggerPressed, bool otherHandFree)
@@ -23,11 +24,11 @@ public sealed class MatchboxSequence(StrikerStrip strip)
         return true;
     }
 
-    public bool TryExtract(int boxId, bool rightHand, bool gripPressed, Vector3 contactFromExposedMatch)
+    public bool TryExtract(int boxId, bool rightHand, bool triggerPressed, Vector3 contactFromExposedMatch)
     {
-        if (boxId != _boxId || rightHand == _rightBoxHand || !gripPressed || Phase != MatchPhase.Open
+        if (boxId != _boxId || rightHand == _rightBoxHand || !triggerPressed || Phase != MatchPhase.Open
             || !(contactFromExposedMatch.LengthSquared() <= .035f * .035f)) return false;
-        // Extraction closes the tray visually. Native accounting happens
+        // A withdrawn match can be put back. Native ignition happens
         // later, once the strike has been accepted by TLD.
         Phase = MatchPhase.Held;
         return true;

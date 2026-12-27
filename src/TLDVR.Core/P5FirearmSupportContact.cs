@@ -25,15 +25,16 @@ public sealed partial class CoreMod
         if(visual==null || source==null || emission==null) return false;
         var rifle=h.NativeEquippedItem.m_GunItem.m_GunType==GunType.Rifle;
         bool foreEndPrimary=rifle&&Instance?._p5TransferredHold?.Hand==h&&Instance._p5TransferredHold.ForeEnd;
+        bool variant=h.NativeEquippedItem.m_GunItem.m_GunType==GunType.Revolver && RevolverParts.Variant(h.NativeEquippedItem.name);
         string bodyName=rifle?"-mesh_rifle":h.NativeEquippedItem.m_GunItem.m_GunType==GunType.FlareGun
-            ?"-mesh_Body":"revolver44mag_body_geo";
+            ?"-mesh_Body":variant?"-body":"revolver44mag_body_geo";
         var body=visual.GetComponentsInChildren<MeshFilter>(true)
             .Where(f=>f!=null && f.name.EndsWith(bodyName,StringComparison.Ordinal)
                 && f.gameObject.activeInHierarchy && f.GetComponent<Renderer>()?.enabled==true).ToArray();
         var trigger=visual.GetComponentsInChildren<MeshFilter>(true).Where(f=>f!=null
             && (f.name.EndsWith("-mesh_trigger",StringComparison.Ordinal)
                 || f.name.EndsWith("-mesh_Trigger",StringComparison.Ordinal)
-                || f.name.EndsWith("revolver44mag_trigger_geo",StringComparison.Ordinal))).ToArray();
+                || f.name.EndsWith(variant?"-trigger":"revolver44mag_trigger_geo",StringComparison.Ordinal))).ToArray();
         if(body.Length!=1 || trigger.Length!=1) return false;
         var tm=trigger[0].sharedMesh;var bm=body[0].sharedMesh;
         if(tm==null || bm==null || !tm.isReadable || !bm.isReadable

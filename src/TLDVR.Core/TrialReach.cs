@@ -35,7 +35,7 @@ public sealed partial class CoreMod
         if(transfer) { /* held meshes remain valid even if TLD disabled the colliders */ }
         else if (SafeGearName(gear, null) == "GEAR_Stick")
         {
-            if (!trialEnabled || !trialFull || trialFault) return false;
+            if (!trialEnabled || trialFault) return false;
         }
         else if (!CanGripLooseSurface(gear) && !FreeEdgePickup(gear) && !KeepTouchedPose(gear,hand,GripProfiles.Resolve(gear.name))) return false;
 
@@ -110,7 +110,7 @@ public sealed partial class CoreMod
         if (trialStickSurfaces.TryGetValue(id, out var entry) && entry.Gear == gear) return entry;
         if (trialStickSurfaces.Count >= 16) trialStickSurfaces.Clear();
         entry = new TrialStickSurface { Gear = gear };
-        entry.Surface = BuildTrialStickSurface(gear, out entry.Centre, out entry.Axis);
+        entry.Surface = BuildWoodSurface(gear.transform, out entry.Centre, out entry.Axis);
         trialStickSurfaces[id] = entry;
         return entry;
     }
@@ -144,7 +144,92 @@ public sealed partial class CoreMod
 
     private int trialStickSeats;
 
-    private P5SurfaceIndex BuildTrialStickSurface(GearItem gear, out Vector3 centre, out Vector3 axis)
+    // Identify natural harvest wood by its native interaction and yield.
+    // The branch uses a trigger. The fallen limb has a long solid collider.
+    private static bool HarvestWood(BreakDown wood)
+    {
+        if(!wood || !wood.isActiveAndEnabled || !wood.IsEnabled || wood.EditModeDestroyOnly ||
+           wood.m_CorpseRemoval || !wood.CanInteract) return false;
+        string key=wood.name;
+        if(!key.StartsWith("INTERACTIVE_Branch",StringComparison.OrdinalIgnoreCase) &&
+           !key.StartsWith("INTERACTIVE_Limb",StringComparison.OrdinalIgnoreCase))return false;
+        var yieldItems=wood.m_YieldObject;
+        if(yieldItems==null)return false;
+        foreach(var item in yieldItems)
+            if(item && item.name is ("GEAR_Softwood" or "GEAR_Hardwood" or "GEAR_Stick"))return true;
+        return false;
+    }
+
+    private bool woodReticle;
+    private Transform touchingWood;
+    private Vector3 previousWoodTouch;
+
+    private bool TryWoodPoint(GameObject obj,Vector3 eye,out Vector3 location,out Collider picked)
+    {
+        location=default;
+        picked=null;
+        if(obj.name=="GEAR_Stick" && obj.GetComponent<GearItem>() is {} gear && gear &&
+           TryGetGearWorldVisualBounds(gear,out var visible))
+        {
+            location=visible.center;
+            var surface=CachedGripSurface(gear,SafeInstanceId(gear)).Surface;
+            if(surface!=null && surface.Nearest(NV(gear.transform.InverseTransformPoint(location)),1f,out var p))
+                location=gear.transform.TransformPoint(UV(p));
+            return true;
+        }
+        if(!HarvestWood(obj.GetComponent<BreakDown>()))return false;
+        var hand=obj==_rightHandInteractionTarget && (obj!=_leftHandInteractionTarget || _activeWorldInteractionRight)
+            ? _rightControllerAnchor : obj==_leftHandInteractionTarget ? _leftControllerAnchor : null;
+        var ray=new Ray(eye,_xrWorldCamera?_xrWorldCamera.transform.forward:Vector3.forward);
+        float best=float.PositiveInfinity;
+        foreach(var part in obj.GetComponentsInChildren<Collider>(false))
+        {
+            if(!part || !part.enabled)continue;
+            var centre=part.bounds.center;
+            Vector3 spot;
+            if(hand){
+                var toward=hand.position-eye;
+                spot=part.Raycast(new Ray(eye,toward.normalized),out var hit,toward.magnitude+.14f) ?
+                    hit.point : GetSupportedColliderClosestPoint(part,hand.position);
+            }else if(part.Raycast(ray,out var aim,3f))spot=aim.point;
+            else{
+                var toward=centre-eye;
+                spot=part.Raycast(new Ray(eye,toward.normalized),out var mid,toward.magnitude+.1f) ?
+                    mid.point : centre;
+            }
+            float d=(spot-(hand?hand.position:eye)).sqrMagnitude;
+            if(d>=best)continue;
+            best=d;location=spot;picked=part;
+        }
+        if(!picked)return false;
+        // The native branch trigger is padded. Project the indicator onto
+        // the wood triangles where the installed model exposes a readable mesh.
+        var id=obj.GetInstanceID();
+        if(!_woodSurfaces.TryGetValue(id,out var cached) || cached.owner!=obj)
+        {
+            if(_woodSurfaces.Count>=12)_woodSurfaces.Clear();
+            cached=(obj,BuildWoodSurface(obj.transform,out _,out _));
+            _woodSurfaces[id]=cached;
+        }
+        if(cached.index!=null && cached.index.Nearest(NV(obj.transform.InverseTransformPoint(location)),2f,out var near))
+            location=obj.transform.TransformPoint(UV(near));
+        else if(picked.isTrigger)
+        {
+            var box=picked.TryCast<BoxCollider>();
+            if(box){
+                var local=box.transform.InverseTransformPoint(location)-box.center;
+                var extent=box.size;
+                if(extent.x>extent.y && extent.x>extent.z){local.y=0;local.z=0;}
+                else if(extent.z>extent.y){local.x=0;local.y=0;}
+                else{local.x=0;local.z=0;}
+                location=box.transform.TransformPoint(box.center+local);
+            }
+        }
+        return true;
+    }
+    private readonly Dictionary<int,(GameObject owner,P5SurfaceIndex index)> _woodSurfaces=new();
+
+    private P5SurfaceIndex BuildWoodSurface(Transform gear, out Vector3 centre, out Vector3 axis)
     {
         centre = default;
         axis = default;

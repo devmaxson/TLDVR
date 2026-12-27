@@ -42,7 +42,10 @@ public sealed partial class CoreMod
             TryStartOpenXr();
             if (!_nativeInitialized)
             {
-                _titleFault=true;
+                // Empty may arrive while the headset service is starting.
+                // Retry a missing library at the actual menu only. Never
+                // restart a partially created native session here.
+                _titleFault=!_loaderUnavailable || !string.Equals(scene,"Empty",StringComparison.OrdinalIgnoreCase);
                 _initializationAttempted=false;
                 return;
             }

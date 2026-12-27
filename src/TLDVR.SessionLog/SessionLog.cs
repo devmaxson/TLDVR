@@ -45,7 +45,18 @@ class SessionLog {
   string path=Path.Combine(folder,"manifest.json");
   string tmp=path+".writing";
   File.WriteAllText(tmp,Json.Serialize(data));
-  if(File.Exists(path))File.Replace(tmp,path,null);else File.Move(tmp,path);
+  if(!File.Exists(path)){File.Move(tmp,path);return;}
+  // A reader may briefly deny replacement of the prior manifest. Only the
+  // helper waits. A busy interim manifest must not abort log collection.
+  for(int attempt=0;;attempt++){
+   try{File.Replace(tmp,path,null);return;}
+   catch(IOException ex){
+    int code=ex.HResult & 0xffff;
+    if(code!=32 && code!=33)throw;
+    if(attempt==6)return; // retain the complete .writing copy for recovery
+    System.Threading.Thread.Sleep(Math.Min(200,25<<attempt));
+   }
+  }
  }
  static void Observe(Process proc,string root,DateTime start,string run,string player){
   string dir=Path.Combine(root,@"UserData\TLDVR\runs",run);
@@ -76,9 +87,11 @@ class SessionLog {
    string logs=Path.Combine(root,@"MelonLoader\Logs");
    string a=Path.Combine(dir,run+"-Player.log"),b=Path.Combine(dir,run+"-MelonLoader.log");
    FileStream unity=null,melon=null;
-   bool good=false,done=false;
+   bool good=false;
    try{
-    do{
+    // Resolve the streams for this launch once. Windows holds the process
+    // handle while we sleep, so no periodic archiving is needed during play.
+    for(int attempt=0;attempt<8;attempt++){
      if(unity==null)unity=Open(player,start,null);
      if(melon==null&&Directory.Exists(logs)){
       foreach(string p in Directory.EnumerateFiles(logs,"*.log")){
@@ -86,10 +99,10 @@ class SessionLog {
        if(melon!=null){data["MelonLoaderSource"]=p;Record(dir,data);break;}
       }
      }
-     good=Transfer(unity,a)&Transfer(melon,b);
-     if(done)break;
-     done=proc.WaitForExit(2500);
-    }while(true);
+     if((unity!=null&&melon!=null)||proc.WaitForExit(250))break;
+    }
+    proc.WaitForExit();
+    good=Transfer(unity,a)&Transfer(melon,b);
    }finally{if(unity!=null)unity.Dispose();if(melon!=null)melon.Dispose();}
    var final=Json.Deserialize<Dictionary<string,object>>(File.ReadAllText(state));
    data["SceneSequence"]=final["SceneSequence"];
@@ -115,7 +128,17 @@ class SessionLog {
     // Retain a handle to this exact instance so exit metadata remains available
     // even after Windows removes the PID from the active processes.
     var pinned=process.Handle;
-    Observe(process,root,started,args[2],args[3]);
+    TLDVR.Core.SupportBuffer tail=null;
+    try{tail=new TLDVR.Core.SupportBuffer(Environment.GetEnvironmentVariable("TLDVR_SESSION_KEY"));}catch{}
+    try{Observe(process,root,started,args[2],args[3]);}
+    finally{
+     if(tail!=null){
+      try{
+       process.WaitForExit();
+       tail.Recover(Path.Combine(root,@"UserData\TLDVR\Logs"),process.ExitCode);
+      }catch{}finally{tail.Dispose();}
+     }
+    }
     GC.KeepAlive(pinned);
    }
    return 0;

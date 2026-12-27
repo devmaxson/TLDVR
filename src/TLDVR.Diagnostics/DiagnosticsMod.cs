@@ -5,7 +5,7 @@ using MelonLoader.Utils;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-[assembly: MelonInfo(typeof(TLDVR.Diagnostics.DiagnosticsMod), "TLDVR.Diagnostics", "0.9.0", "devmaxson")]
+[assembly: MelonInfo(typeof(TLDVR.Diagnostics.DiagnosticsMod), "TLDVR.Diagnostics", "0.9.2", "devmaxson")]
 [assembly: MelonGame("Hinterland", "TheLongDark")]
 
 namespace TLDVR.Diagnostics;
@@ -36,18 +36,17 @@ public sealed class DiagnosticsMod : MelonMod
         _runStartedUtc = DateTime.UtcNow;
         _runId = SanitizeFileName(Environment.GetEnvironmentVariable("TLDVR_RUN_ID") ?? string.Empty);
         bool direct = string.IsNullOrWhiteSpace(_runId);
-        // A mode switch can relaunch Survival with the old process environment.
-        if (Environment.GetEnvironmentVariable("TLDVR_PRIVATE_LOAD") == "Survival-191146-20261219")
+        // A mode switch can relaunch Survival with an inherited run archive.
+        // Never allow two processes to append to the same diagnostic session.
+        const string ownerKey = "TLDVR_DIAGNOSTICS_PROCESS";
+        if (Environment.GetEnvironmentVariable(ownerKey) is string parent &&
+            parent != Environment.ProcessId.ToString())
         {
-            if (Environment.GetEnvironmentVariable("TLDVR_PRIVATE_OWNER") is string parent &&
-                parent != Environment.ProcessId.ToString())
-            {
-                direct = true;
-                Environment.SetEnvironmentVariable("TLDVR_RUN_ARCHIVE", null);
-                Environment.SetEnvironmentVariable("TLDVR_RUN_ID", null);
-            }
-            Environment.SetEnvironmentVariable("TLDVR_PRIVATE_OWNER", Environment.ProcessId.ToString());
+            direct = true;
+            Environment.SetEnvironmentVariable("TLDVR_RUN_ARCHIVE", null);
+            Environment.SetEnvironmentVariable("TLDVR_RUN_ID", null);
         }
+        Environment.SetEnvironmentVariable(ownerKey, Environment.ProcessId.ToString());
         if (direct)
         {
             _runId = $"hmd-{DateTime.Now:yyyyMMdd-HHmmss-fff}-p{Environment.ProcessId}-{Guid.NewGuid():N}";
@@ -80,6 +79,9 @@ public sealed class DiagnosticsMod : MelonMod
                         UseShellExecute = false, CreateNoWindow = true,
                         WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden
                     };
+                    string key=AppDomain.CurrentDomain.GetData("TLDVR.SessionLog.Key") as string??Guid.NewGuid().ToString("N");
+                    AppDomain.CurrentDomain.SetData("TLDVR.SessionLog.Key",key);
+                    start.Environment["TLDVR_SESSION_KEY"]=key;
                     start.ArgumentList.Add(owner.Id.ToString());
                     start.ArgumentList.Add(owner.StartTime.ToUniversalTime().Ticks.ToString());
                     start.ArgumentList.Add(_runId);
@@ -89,7 +91,8 @@ public sealed class DiagnosticsMod : MelonMod
             }
             catch (Exception ex) { LoggerInstance.Warning("Local session log unavailable: " + ex.Message); }
         }
-        _periodicSnapshotAt = Time.realtimeSinceStartup + RuntimeSnapshotSeconds;
+        // Periodic full runtime snapshots are for the existing lab only.
+        _periodicSnapshotAt = direct ? float.PositiveInfinity : Time.realtimeSinceStartup + RuntimeSnapshotSeconds;
     }
 
     public override void OnDeinitializeMelon()
@@ -112,11 +115,6 @@ public sealed class DiagnosticsMod : MelonMod
 
     public override void OnUpdate()
     {
-        if (Input.GetKeyDown(KeyCode.F7))
-        {
-            CaptureSnapshot("manual-f7");
-        }
-
         if (_snapshotAt >= 0f && Time.realtimeSinceStartup >= _snapshotAt)
         {
             _snapshotAt = -1f;
@@ -144,7 +142,7 @@ public sealed class DiagnosticsMod : MelonMod
             bool inventory = reason != "runtime-heartbeat";
             // Heartbeats retain live XR and health data without walking scene
             // collections during gameplay. Full topology stays on scene entry,
-            // settle and F7, with its own named snapshot in the same archive.
+            // and after settling. The player does not need to press a key.
             Array cameras = !inventory ? Array.Empty<object>() : Resources.FindObjectsOfTypeAll<Camera>()
                 .Where(IsRuntimeObject)
                 .Select(camera => new

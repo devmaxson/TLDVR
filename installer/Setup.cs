@@ -120,14 +120,37 @@ partial class Setup {
   string receipt=Path.Combine(vault,"files.tsv");
   string end=Path.Combine(vault,"removed");
   if(action=="remove" || action=="remove-clear"){
-   Need(File.Exists(receipt),L("Für diese Version liegt keine Installation vor.","This version has no installation record."));
-   bool moveLoader=InstalledLoader(receipt)&&!ForeignMods(root);
-   if(!File.Exists(end))Restore(root,vault,receipt,!moveLoader&&InstalledLoader(receipt));
+   bool previous=PreviousPackage(root,Sha(At(root,Core)),Sha(At(root,Diagnostic)));
+   var versions=new List<string>{Version};
+   bool moveLoader;
+   if(previous){
+    // Uninstall straight from an update offer. Fold old delta installers
+    // into the initial receipt, so no previous mod version is reactivated.
+    HashSet<string> created;
+    Dictionary<string,string[]> rows;
+    Dictionary<string,string> originals;
+    versions=ReadHistory(root,out created,out rows,out originals);
+    vault=Vault(root,versions[0]);
+    bool ownsLoader=rows.ContainsKey("winhttp.dll")&&rows["winhttp.dll"][1]=="-";
+    moveLoader=ownsLoader&&!ForeignMods(root);
+    RestoreFiles(root,rows.Values,created,name=>originals[name],ownsLoader&&!moveLoader);
+   }else{
+    Need(File.Exists(receipt)&&!File.Exists(end),L("Für diese Version liegt keine Installation vor.","This version has no installation record."));
+    bool ownsLoader=InstalledLoader(receipt);
+    moveLoader=ownsLoader&&!ForeignMods(root);
+    RestoreReceipt(root,vault,receipt,ownsLoader&&!moveLoader);
+   }
    ArchiveGenerated(root,vault,moveLoader,action!="remove-clear");
-   Unregister(root,vault);
+   foreach(string version in versions){
+    string folder=Vault(root,version);
 #if !PRIVATE_QA
-   ClearGeneration(root);
+    if(version==Version)ClearGeneration(root);
+    else ClearSupersededCache(root,version);
 #endif
+    UnregisterVersion(root,version);
+    File.WriteAllText(At(folder,"removed"),DateTime.UtcNow.ToString("o"),Utf);
+    RetireReceipt(folder);
+   }
    return L("Mod entfernt. Spielstände sind erhalten.","Mod removed. Your saves have been preserved.");
   }
   Need(Sha(At(root,"GameAssembly.dll"))==Build,L("Diese Mod benötigt die Windows-Steam-Version 2.61.","This mod requires Steam for Windows, version 2.61."));
@@ -139,7 +162,9 @@ partial class Setup {
   using(var fs=Resource("TLDVR.Payload")){
    Need(Digest(fs)==Hash,L("Die Installationsdaten sind unvollständig oder verändert.","Invalid installer payload."));
    fs.Position=0;
-   using(var zip=new ZipArchive(fs,ZipArchiveMode.Read))
+   using(var zip=new ZipArchive(fs,ZipArchiveMode.Read)){
+    if(PreviousPackage(root,Sha(At(root,Core)),Sha(At(root,Diagnostic))))
+     return UpgradeInstalled(action,root,zip);
 #if !PRIVATE_QA
    using(var loaderStream=File.OpenRead(LoaderArchive(root)))
    using(var upstream=new ZipArchive(loaderStream,ZipArchiveMode.Read))
@@ -187,7 +212,8 @@ partial class Setup {
      string before=Sha(path),after;
      using(var s=item.Open())after=Digest(s);
      if(before==after)continue;
-     Need(before=="-"||((name==Core||name==Diagnostic)&&previous)||(update&&(name==Core||name==Diagnostic||name=="TLDVR/build.txt")),L("Abweichende Datei bleibt erhalten. ","Preserving unknown file. ")+path);
+     Need(before=="-"||((name==Core||name==Diagnostic)&&previous)||(update&&(name==Core||name==Diagnostic||name=="TLDVR/build.txt"||
+      (name=="TLDVR/SessionLog.exe"&&before=="1bd9e9940f269827b1f6e0905146b65fe0f2faa87587e3ae4a75272181f5fca1"))),L("Abweichende Datei bleibt erhalten. ","Preserving unknown file. ")+path);
      records.Add(name+"\t"+before+"\t"+after);
     }
     byte[] config=null;
@@ -277,32 +303,196 @@ partial class Setup {
    }
   }
  }
+ }
+ // A verified update owns the complete original install, not just its delta.
+ // Keep old bytes only for transactional failure. A normal uninstall must
+ // return to the state before TLDVR was first installed.
+ static List<string> ReadHistory(string root,out HashSet<string> created,
+  out Dictionary<string,string[]> rows,out Dictionary<string,string> originals){
+  string build=Sha(At(root,"TLDVR/build.txt"));
+  var chain=new List<string[]>();
+  var priorFolders=new List<string>();
+  while(build!="-"){
+   var row=PriorFiles(build);
+   Need(row!=null && !priorFolders.Contains(row[1]),"Missing or circular TLDVR installation history");
+   string folder=Vault(root,row[1]);
+   Need(File.Exists(At(folder,"files.tsv"))&&!File.Exists(At(folder,"removed"))&&
+        File.ReadAllText(At(folder,"installed"),Utf).Trim()==row[4],"Unverified TLDVR installation history");
+   priorFolders.Add(row[1]);chain.Add(row);
+   build=Sha(At(folder,"original/TLDVR/build.txt"));
+  }
+  created=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+  rows=new Dictionary<string,string[]>(StringComparer.OrdinalIgnoreCase);
+  originals=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+  chain.Reverse();
+  foreach(var row in chain){
+   string folder=Vault(root,row[1]);
+   var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+   foreach(string line in File.ReadAllLines(At(folder,"files.tsv"),Utf)){
+    var x=line.Split('\t');
+    Need(x.Length==3 && Permitted(x[0]) && seen.Add(x[0]),"Invalid TLDVR receipt");
+    string[] older;
+    if(rows.TryGetValue(x[0],out older)){
+     Need(older[2]==x[1] && Sha(At(folder,"original/"+x[0]))==x[1],"Broken installation history: "+x[0]);
+     older[2]=x[2];
+    }else{
+     if(x[1]!="-"){
+      Need(x[0]==Boot && Sha(At(folder,"original/"+x[0]))==x[1],"Unknown original: "+x[0]);
+      originals.Add(x[0],At(folder,"original/"+x[0]));
+     }
+     rows.Add(x[0],x);
+    }
+   }
+   Need(rows[Core][2]==row[2] && rows[Diagnostic][2]==row[3] && rows["TLDVR/build.txt"][2]==row[0],"Unverified TLDVR files");
+   foreach(string name in File.ReadAllLines(At(folder,"created.txt"),Utf))created.Add(name);
+  }
+  Need(priorFolders.Count>0,"Missing installation history");
+  return priorFolders;
+ }
+ static string UpgradeInstalled(string action,string root,ZipArchive zip){
+  HashSet<string> created;
+  Dictionary<string,string[]> rows;
+  Dictionary<string,string> originals;
+  var priorFolders=ReadHistory(root,out created,out rows,out originals);
+  foreach(var x in rows.Values)
+   Need(Sha(At(root,x[0]))==x[2],L("Veränderte Datei bleibt erhalten. ","Preserving changed file. ")+x[0]);
+  Need(rows.Keys.Any(k=>k.StartsWith("Mods/TLDVR.FullBody/")) &&
+       Sha(At(root,"MelonLoader/net6/MelonLoader.dll"))==Loader &&
+       (Sha(At(root,"winhttp.dll"))==Proxy || Sha(At(root,"version.dll"))==Proxy) &&
+       File.Exists(At(root,"tld_Data/Plugins/x86_64/UnityOpenXR.dll")) &&
+       File.Exists(At(root,"tld_Data/Plugins/x86_64/openxr_loader.dll")) &&
+       File.ReadAllLines(At(root,Boot)).Count(line=>line.Trim()==XR)==1,"Incomplete VR installation");
+  var changes=new List<string[]>();
+  foreach(var item in zip.Entries){
+   string name=item.FullName;
+   Need(Permitted(name),"Invalid archive entry");
+   string desired;
+   using(var stream=item.Open())desired=Digest(stream);
+   string current=Sha(At(root,name));
+   if(current==desired)continue;
+   Need(rows.ContainsKey(name) && rows[name][2]==current &&
+     (name==Core || name==Diagnostic || name=="TLDVR/build.txt" ||
+      (name=="TLDVR/SessionLog.exe" && current=="1bd9e9940f269827b1f6e0905146b65fe0f2faa87587e3ae4a75272181f5fca1")),"Preserving changed file: "+name);
+   changes.Add(new[]{name,current,desired});
+   rows[name][2]=desired;
+  }
+  if(action=="check")return "Verified. Files to update: "+changes.Count;
+  Need(action=="install","Unknown action");
+  string vault=Vault(root,Version);
+  Need(!Directory.Exists(vault)||priorFolders.Contains(Version)||File.Exists(At(vault,"removed")),"Check incomplete setup in "+vault);
+  string txn=vault+"-updating-"+Guid.NewGuid().ToString("N").Substring(0,8);
+  string next=At(txn,"next"),old=At(txn,"old");
+  Directory.CreateDirectory(next);
+  foreach(var pair in originals){
+   string dest=At(next,"original/"+pair.Key);
+   Directory.CreateDirectory(Path.GetDirectoryName(dest));File.Copy(pair.Value,dest);
+   Need(Sha(dest)==rows[pair.Key][1],"Backup failed");
+  }
+  File.WriteAllLines(At(next,"created.txt"),created,Utf);
+  File.WriteAllLines(At(next,"files.tsv"),rows.Values.Select(x=>string.Join("\t",x)),Utf);
+  File.WriteAllText(At(next,"installed"),Hash,Utf);
+  string incoming=At(txn,"incoming"),previous=At(txn,"previous");
+  Directory.CreateDirectory(incoming);Directory.CreateDirectory(previous);
+  foreach(var x in changes){
+   File.Copy(At(root,x[0]),Pending(previous,x[0]));
+   using(var f=File.Create(Pending(incoming,x[0])))using(var stream=zip.GetEntry(x[0]).Open())stream.CopyTo(f);
+   Need(Sha(Pending(previous,x[0]))==x[1] && Sha(Pending(incoming,x[0]))==x[2],"Damaged update");
+  }
+  Closed();
+  bool moved=false,activated=false;
+  var applied=new List<string[]>();
+  try{
+   foreach(var x in changes){
+    Set(At(root,x[0]),x[1],Pending(incoming,x[0]),x[2]);
+    applied.Add(x);
+   }
+   if(Directory.Exists(vault)){Directory.Move(vault,old);moved=true;}
+   Directory.Move(next,vault);activated=true;
+   Register(root,vault);
+  }catch{
+   if(activated){
+    if(!priorFolders.Contains(Version))Unregister(root,vault);
+    Directory.Move(vault,next);
+   }
+   if(moved)Directory.Move(old,vault);
+   foreach(var x in applied.AsEnumerable().Reverse())Set(At(root,x[0]),x[2],Pending(previous,x[0]),x[1]);
+   throw;
+  }
+  foreach(string prior in priorFolders){
+   if(prior==Version)continue;
+#if !PRIVATE_QA
+   ClearSupersededCache(root,prior);
+#endif
+   string folder=Vault(root,prior);
+   try{
+    File.WriteAllText(At(folder,"removed"),"Updated",Utf);
+    UnregisterVersion(root,prior);
+    RetireReceipt(folder);
+   }catch(IOException){}catch(UnauthorizedAccessException){}
+  }
+  if(moved)RetireReceipt(old);
+  foreach(var x in changes){
+   try{File.Delete(Pending(incoming,x[0]));File.Delete(Pending(previous,x[0]));}catch(IOException){}catch(UnauthorizedAccessException){}
+  }
+  try{PruneEmpty(Path.GetDirectoryName(txn),Path.GetFileName(txn));}catch(IOException){}catch(UnauthorizedAccessException){}
+  return L("Installation abgeschlossen. Starte jetzt dein OpenXR-Headset und öffne The Long Dark in Steam.","Installation complete. Start your OpenXR headset and open The Long Dark in Steam.");
+ }
  static bool Permitted(string name){
   return name=="TLDVR/SessionLog.exe" || name=="TLDVR/build.txt" || name=="TLDVR/LICENSE" || name=="TLDVR/THIRD_PARTY_NOTICES.md" || name==Boot || name==Core || name==Diagnostic || name=="winhttp.dll" || name.StartsWith("MelonLoader/") ||
     name.StartsWith("Mods/TLDVR.FullBody/") || name.StartsWith("UserLibs/Unity") ||
     name=="tld_Data/Plugins/x86_64/openxr_loader.dll" || name=="tld_Data/Plugins/x86_64/UnityOpenXR.dll" ||
     name=="tld_Data/UnitySubsystems/UnityOpenXR/UnitySubsystemsManifest.json";
  }
- static void Restore(string root,string vault,string receipt,bool keepLoader=false){
-  var files=File.ReadAllLines(receipt,Utf).Select(s=>s.Split('\t')).Reverse().Where(x=>!keepLoader || !LoaderFile(x[0])).ToArray();
+ // A rollback is only needed until commit. Keep logs and unknown files,
+ // but do not accumulate installers, old mod binaries or original copies.
+ static void RetireReceipt(string folder){
+  try{
+   string receipt=At(folder,"files.tsv");
+   if(!File.Exists(receipt))return;
+   var rows=File.ReadAllLines(receipt,Utf).Select(s=>s.Split('\t')).ToArray();
+   foreach(var row in rows){
+    if(row.Length!=3||row[1]=="-"||!Permitted(row[0]))continue;
+    string backup=At(folder,"original/"+row[0]);
+    if(Sha(backup)==row[1])File.Delete(backup);
+   }
+   foreach(string area in new[]{"original","pending"})PruneEmpty(folder,area);
+   string uninstall=At(folder,"TLDVR-Uninstall.exe");
+   if(!string.Equals(uninstall,typeof(Setup).Assembly.Location,StringComparison.OrdinalIgnoreCase))DeleteIfPresent(uninstall);
+   foreach(string name in new[]{"files.tsv","created.txt","installed"})DeleteIfPresent(At(folder,name));
+   // Leave a tombstone only when there is data to preserve.
+   if(!Directory.EnumerateFileSystemEntries(folder).Any(f=>Path.GetFileName(f)!="removed")){
+    DeleteIfPresent(At(folder,"removed"));
+    Directory.Delete(folder,false);
+   }
+  }catch(IOException){}catch(UnauthorizedAccessException){}
+ }
+ static void Restore(string root,string vault,string receipt){
+  RestoreReceipt(root,vault,receipt,false);
+  File.WriteAllText(At(vault,"removed"),DateTime.UtcNow.ToString("o"),Utf);
+ }
+ static void RestoreReceipt(string root,string vault,string receipt,bool keepLoader){
+  RestoreFiles(root,File.ReadAllLines(receipt,Utf).Select(s=>s.Split('\t')),
+   File.ReadAllLines(At(vault,"created.txt"),Utf),name=>At(vault,"original/"+name),keepLoader);
+ }
+ static void RestoreFiles(string root,IEnumerable<string[]> rows,IEnumerable<string> created,Func<string,string> original,bool keepLoader){
+  var files=rows.Reverse().Where(x=>!keepLoader || !LoaderFile(x[0])).ToArray();
   foreach(var x in files){
    Need(x.Length==3 && Permitted(x[0]),"Invalid record");
    string current=Sha(At(root,x[0]));
    Need(current==x[1]||current==x[2],L("Veränderte Datei bleibt erhalten. ","Preserving changed file. ")+x[0]);
-   if(x[1]!="-")Need(Sha(At(vault,"original/"+x[0]))==x[1],"Changed original backup");
+   if(x[1]!="-")Need(Sha(original(x[0]))==x[1],"Changed original backup");
   }
   Closed();
   foreach(var x in files){
    var p=At(root,x[0]);
-   Set(p,x[2],At(vault,"original/"+x[0]),x[1]);
+   Set(p,x[2],x[1]=="-"?null:original(x[0]),x[1]);
    Need(Sha(p)==x[1],"Restore failed: "+p);
   }
-  foreach(var n in File.ReadAllLines(Path.Combine(vault,"created.txt"),Utf).OrderByDescending(k=>k.Length)){
+  foreach(var n in created.OrderByDescending(k=>k.Length)){
    if(!files.Any(x=>x[0].StartsWith(n+"/",StringComparison.Ordinal)))continue;
    string d=At(root,n);
    if(Directory.Exists(d)&&!Directory.EnumerateFileSystemEntries(d).Any())Directory.Delete(d,false);
   }
-  File.WriteAllText(Path.Combine(vault,"removed"),DateTime.UtcNow.ToString("o"),Utf);
  }
  [STAThread] static int Main(string[] args){
   AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling",false);

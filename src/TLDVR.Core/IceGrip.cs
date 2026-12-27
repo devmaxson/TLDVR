@@ -167,16 +167,14 @@ public sealed partial class CoreMod
             }
             if(!(right?_rightGripButton:_leftGripButton).Held){
                 if(catchLost){iceHand=null;return;}
-                catchPack=IsInsideBackpackStowZone(anchor.position);
+                catchPack=UpdateBackpackTarget(iceHand,anchor.position);
                 catchPending=true;
                 catchUntil=Time.unscaledTime+1.5f;
                 LoggerInstance.Msg($"VR catch release backpack={catchPack}");
                 return;
             }
             catchLost=false;
-            bool pack=IsInsideBackpackStowZone(anchor.position);
-            if(pack && !iceHand.BackpackZoneActive)PulseControllerHaptics(right,.2f,.045f);
-            iceHand.BackpackZoneActive=pack;
+            UpdateBackpackTarget(iceHand,anchor.position);
             var p=anchor.position;
             var q=anchor.rotation;
             AlignUtilityGrip(iceHand,anchor,ref p,ref q);

@@ -85,9 +85,11 @@ public sealed partial class CoreMod
         ClearP5ManualReload();
         var root=primary.NativeWeaponTransform;var source=primary.NativeSourceProp;var gun=primary.NativeEquippedItem.m_GunItem;
         var type=gun.m_GunType;
-        var suffix=type==GunType.Rifle?"-mesh_bolt":type==GunType.Revolver?"revolver44mag_cylinder_geo":"-mesh_Barrel";
+        bool variant = type == GunType.Revolver && RevolverParts.Variant(primary.NativeEquippedItem.name);
+        var suffix=type==GunType.Rifle?"-mesh_bolt":"-mesh_Barrel";
         var filters=root.GetComponentsInChildren<MeshFilter>(true);
-        var candidates=filters.Where(f=>f!=null&&f.name.EndsWith(suffix,StringComparison.Ordinal)).ToArray();
+        var candidates=filters.Where(f=>f!=null && (type==GunType.Revolver
+            ? RevolverParts.Cylinder(f.name,variant) : f.name.EndsWith(suffix,StringComparison.Ordinal))).ToArray();
         if(candidates.Length!=1||source==null||primary.NativeWeapon?.m_Renderable==null)return;
         PrepareP5MechanicalSpatialBank();
         var part=candidates[0];var mesh=part.sharedMesh;if(mesh==null||!mesh.isReadable||mesh.vertexCount>20000)return;
@@ -164,8 +166,7 @@ public sealed partial class CoreMod
         if(triangles.Count==0)return;
         bool Moves(string name)=>type==GunType.Rifle?name.EndsWith("-mesh_bolt",StringComparison.Ordinal)
             :type==GunType.FlareGun?name.EndsWith("-mesh_Barrel",StringComparison.Ordinal)||name.EndsWith("-mesh_Shell",StringComparison.Ordinal)
-            :name.Contains("cylinder_geo",StringComparison.Ordinal)||name.Contains("crane_geo",StringComparison.Ordinal)
-                ||name.Contains("ejectorRod_geo",StringComparison.Ordinal)||name.Contains("Cartridge",StringComparison.Ordinal)||name.Contains("Casing",StringComparison.Ordinal);
+            :RevolverParts.Moving(name,variant);
         _p5ManualReload=new P5ManualReload{Primary=primary,Gear=primary.NativeEquippedItem,Root=root,Part=part.transform,Type=type,
             Pivot=pivot,Travel=delta,Socket=socket,OpenRotation=parentRotation*nativeRotation*Quaternion.Inverse(parentRotation),
             MovingParts=filters.Where(f=>f!=null&&Moves(f.name)).Select(f=>f.transform).ToArray(),

@@ -106,6 +106,11 @@ public sealed partial class CoreMod
         // HUMAN repair run13 proved one free Trigger both reserved a cartridge
         // and opened the adjacent cabin exit. Claim the same exact geometric
         // small-part context at that input boundary, before either transaction.
+        if(_woodMatch is { } pack && pack.Holder==other && pack.Picker==hand && pack.Box){
+            var grip=hand.Right?_rightControllerAnchor:_leftControllerAnchor;
+            if(grip && ((grip.position-pack.Box.TransformPoint(pack.Mouth)).sqrMagnitude<.119f*.119f ||
+                (grip.position-pack.Box.position).sqrMagnitude<.13f*.13f))return true;
+        }
         if(P5PhysicalFlareOwnsTrigger(hand,other))return true;
         if(TrialClothingOwnsTrigger(hand))return true;
         if(_p5AmmoPouch?.ReservedHand==hand&&_p5AmmoPouch.ReservedRound!=null

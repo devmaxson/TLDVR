@@ -59,6 +59,28 @@ partial class Setup {
     }
     static void ClearGeneration(string root){DeleteGeneratedDirectory(GenerationRoot(root));}
 
+    // Only after a verified upgrade. Leave unrecognized files in place.
+    static void ClearSupersededCache(string root,string prior){
+        if(prior==Version)return;
+        try{
+            var folder=At(StateRoot(root),"Generation-"+prior);
+            if(!Directory.Exists(folder))return;
+            var spec=DependencySpec();
+            var downloads=At(folder,"downloads");
+            var known=new[]{spec.python,spec.blender,spec.melonLoader,spec.dotnet,spec.openXR}.Concat(spec.wheels);
+            foreach(var item in known)RemoveVerifiedCacheFile(downloads,item.file,item.sha256);
+            RemoveVerifiedCacheFile(folder,"assets.zip",AssetsHash);
+            RemoveVerifiedCacheFile(folder,"native-xr.zip",NativeXRHash);
+            foreach(var dir in new[]{downloads,folder})
+                if(Directory.Exists(dir)&&!Directory.EnumerateFileSystemEntries(dir).Any())Directory.Delete(dir,false);
+        }catch(IOException){}catch(UnauthorizedAccessException){}catch(InvalidOperationException){}
+    }
+    static void RemoveVerifiedCacheFile(string folder,string name,string expected){
+        var path=At(folder,name);
+        if(File.Exists(path) && string.Equals(Sha(path),expected,StringComparison.OrdinalIgnoreCase))
+            File.Delete(path);
+    }
+
     static HttpWebResponse FetchArchive(string url){
         var uri=new Uri(url);
         Need(uri.Scheme==Uri.UriSchemeHttps,"Invalid upstream download URL");
@@ -188,7 +210,7 @@ partial class Setup {
                 process.WaitForExit();
                 if(process.ExitCode!=0 && lastError.StartsWith("PermissionError:",StringComparison.Ordinal))
                     throw new UnauthorizedAccessException(lastError);
-                Need(process.ExitCode==0,"Local asset generation failed: "+lastError);
+                Need(process.ExitCode==0,"TLDVR "+Version+" - Local asset generation failed: "+lastError);
             }
             Need(Sha(output)==AssetsHash,"Generated asset archive identity mismatch");
             Need(Sha(nativeOutput)==NativeXRHash,"Native OpenXR archive identity mismatch");

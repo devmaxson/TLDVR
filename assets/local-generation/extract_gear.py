@@ -60,7 +60,7 @@ def generate(game,recipe,out):
             for key,expected in row['arrays'].items():
                 arrays[key]=np.asarray(arrays[key],dtype=expected['dtype'])
                 if identity(arrays[key])!=expected:
-                    raise ValueError('Local garment geometry mismatch: '+gear)
+                    raise ValueError(f'Local garment geometry mismatch: {gear} ({key})')
             path=out/(gear+'.npz')
             np.savez_compressed(path,**arrays)
             output[gear]={'path':path.name,'sha256':file_hash(path)}

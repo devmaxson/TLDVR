@@ -483,11 +483,11 @@ internal static class GripProfiles
             GripFromRear = 0f,
             ForwardPitchDegrees = 34f,
             RightPalmForward = 0.08f,
-            LeftPalmForward = 0.115f,
+            LeftPalmForward = 0.08f,
             RightPalmUp = -0.055f,
             LeftPalmUp = -0.055f,
             RightNativePosition = new Vector3(0f, -0.055f, 0.08f),
-            LeftNativePosition = new Vector3(0f, -0.055f, 0.115f),
+            LeftNativePosition = new Vector3(0f, -0.055f, 0.08f),
             // Perceptual corrections belong to controller space. Applying them in
             // the already-pitched item basis made the requested down/forward move
             // appear unchanged in the headset.

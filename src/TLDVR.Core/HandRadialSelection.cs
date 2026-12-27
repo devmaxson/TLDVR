@@ -2,6 +2,27 @@ using System;
 
 namespace TLDVR.Core;
 
+// The opening thumb must be free to reach the stick. The second press
+// dismisses the wheel and is consumed until it has physically ended.
+internal struct RadialToggle
+{
+    private bool released;
+    internal bool Closing { get; private set; }
+
+    internal bool KeepOpen(bool held,bool tracked)
+    {
+        if(!tracked || (released && held)) Closing=true;
+        if(!held) released=true;
+        return !Closing;
+    }
+
+    internal bool ConsumeAfterClose(bool held)
+    {
+        if(!held) this=default;
+        return Closing;
+    }
+}
+
 internal static class HandRadialSelection
 {
     // TLD arm order starts with the four main axes, then the diagonal slots.
@@ -23,6 +44,13 @@ internal static class HandRadialSelection
             if (MathF.Min(delta, 360f - delta) <= 26.5f) return previous;
         }
         return FromAngle(angle);
+    }
+
+    public static int FromStick(float x,float y,int previous)
+    {
+        // Use the existing eight sectors and their angular hysteresis.
+        // The axes have already passed the user's stick dead zone.
+        return FromDisplacement(.15f*x,.15f*y,previous);
     }
 
     public static int FromDirection(float x, float y) => FromAngle(Degrees(x, y));

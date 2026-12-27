@@ -67,7 +67,7 @@ public sealed partial class CoreMod
             if (!trialStandingStable || GameManager.GetPlayerManagerComponent() is not { } player
                 || player.GetControlMode() != PlayerControlMode.Normal || player.PlayerIsCrouched())
             {
-                TrialNotice(HudWords[VrLocale.Text.Stand]);
+                TrialNotice(StandHint());
                 LoggerInstance.Msg("FB154 standing calibration rejected: unstable pose or crouch");
                 return;
             }

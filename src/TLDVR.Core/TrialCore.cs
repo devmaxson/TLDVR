@@ -177,8 +177,10 @@ public sealed partial class CoreMod
         LoggerInstance.Msg($"FB53 layout actor={trialWardrobe.Actor.actor} mount={mount} offset={editPreview} twist={twistPreview:F1}");
     }
 
-    private void CancelMountEdit()
+    private void CancelMountEdit(bool keepPocketContact = false)
     {
+        if (editMount.HasValue && !keepPocketContact)
+            pocketPulls[editRight ? 1 : 0].Pocket = null;
         editMount = null; editing = false; mountFrame = -1;
     }
 
@@ -226,10 +228,10 @@ public sealed partial class CoreMod
     private static bool PocketAccepts(BodyPocket pocket, GearItem gear) =>
         TryGetLiveGearItem(gear,out var live) && Array.IndexOf(pocket.GearNames,SafeGearName(live,null)) >= 0;
 
-    private bool HandleMountEdit(PhysicalHandGrabState hand, Transform anchor, MotionButtonState grip)
+    private bool HandleMountEdit(PhysicalHandGrabState hand, Transform anchor, ref MotionButtonState grip)
     {
         if (editMount.HasValue && editRight != hand.Right) return false;
-        bool modifier = hand.Right ? _leftGripButton.Held : _rightGripButton.Held;
+        bool modifier = _sessionFocused && !_menuWasOpen && !HasEncounterControl;
         if (!UpdateMounts() || !(_leftControllerTracked && _rightControllerTracked) ||
             HandOwnsItem(_leftPhysicalGrab) || HandOwnsItem(_rightPhysicalGrab) ||
             P5SmallTriggerState(true).Held || P5SmallTriggerState(false).Held) {
@@ -240,14 +242,14 @@ public sealed partial class CoreMod
             if (!grip.PressedThisFrame || !modifier || GetPhysicalGrabCandidateForCurrentFrame(hand,anchor,null) != null) return false;
             float best = .092f*.092f;
             foreach (var mount in mountTypes) {
-                if (!CanReachMount(clothMounts[(int)mount].Region,hand.Right)) continue;
+                if (mount==TrialRig.Mount.Back || !CanReachMount(clothMounts[(int)mount].Region,hand.Right)) continue;
                 var site = clothMounts[(int)mount];
                 float distance = (site.Point-anchor.position).sqrMagnitude;
                 if (!site.Valid || distance >= best) continue;
                 best = distance; editMount = mount;
             }
             if (!editMount.HasValue) return false;
-            editRight = hand.Right; editBegan = Time.unscaledTime; mountHoldPulse = 0; hand.GripIntentUntil = 0;
+            slotStart=anchor.position; editRight = hand.Right; editBegan = Time.unscaledTime; mountHoldPulse = 0; hand.GripIntentUntil = 0;
         }
         var active = clothMounts[(int)editMount.Value];
         if (!active.Valid || !modifier) { CancelMountEdit(); return true; }
@@ -256,9 +258,11 @@ public sealed partial class CoreMod
             CancelMountEdit(); return true;
         }
         if (!editing) {
-            if ((active.Point-anchor.position).sqrMagnitude > .10f*.10f) { CancelMountEdit(); return true; }
+            if ((active.Point-anchor.position).sqrMagnitude > .11f*.11f || (slotStart-anchor.position).sqrMagnitude>.042f*.042f){
+                CancelMountEdit(keepPocketContact: true); grip.PressedThisFrame=true; return false;
+            }
             float held = Time.unscaledTime - editBegan;
-            if (held < 3f)
+            if (held < SlotHoldSeconds)
             {
                 int tick = Mathf.FloorToInt(held);
                 if (tick > mountHoldPulse)
@@ -272,6 +276,7 @@ public sealed partial class CoreMod
             editStart = editPreview = active.Offset; twistStart = twistPreview = active.Twist;
             editOrigin = Quaternion.Inverse(active.Rotation)*(anchor.position-active.Point);
             editHandRotation = Quaternion.Inverse(active.Rotation)*anchor.rotation;
+            pocketPulls[hand.Right ? 1 : 0].Pocket = null;
             nextMountPreview = 0; editing = true; PulseControllerHaptics(hand.Right,.3f,.07f);
         }
         if (Time.unscaledTime < nextMountPreview) return true;
@@ -621,7 +626,7 @@ public sealed partial class CoreMod
     }
 
 
-    private static void PlaceSlotOnFabric(P5WeaponSlot slot, ClothMount surface, bool knifeRoll = false)
+    private void PlaceSlotOnFabric(P5WeaponSlot slot, ClothMount surface, bool knifeRoll = false)
     {
         var q = surface.Rotation * Quaternion.AngleAxis(surface.Twist,Vector3.forward)
             * Quaternion.LookRotation(Vector3.down,Vector3.right)
@@ -637,6 +642,7 @@ public sealed partial class CoreMod
                     min = Mathf.Min(min,Vector3.Dot(Vector3.Scale(vertex-slot.ModelBounds.center,scale),inward));
             slot.ContactDepth = float.IsFinite(min) ? -min : 0;
         }
+        if(slot.Shoulder)q=slot.BodyRotation*P5SlotRotation(P5WeaponSlotKey(slot))*Quaternion.Inverse(slot.BodyRotation)*q;
         var centre = (slot.Shoulder?slot.Position:surface.Point) + outward*(slot.ContactDepth.Value+.001f);
         slot.Model.transform.SetPositionAndRotation(centre-q*Vector3.Scale(slot.ModelBounds.center,scale),q);
     }
@@ -669,7 +675,7 @@ public sealed partial class CoreMod
         if (!trialEnabled || mountFault) return false;
         try {
             var pull=pocketPulls[hand.Right?1:0];
-            if (HandleMountEdit(hand,anchor,grip)) { pull.Pocket=null; return true; }
+
             if (pull.Pocket==null && !grip.PressedThisFrame && !grip.ReleasedThisFrame) return false;
             var pm=GameManager.GetPlayerManagerComponent();
             if (!UpdateMounts() || pm==null || pm.GetControlMode()!=PlayerControlMode.Normal ||
@@ -753,7 +759,7 @@ public sealed partial class CoreMod
             // Forearm tools use the same physical grip binding as a world pickup.
             var contactModel = target.Mount == TrialRig.Mount.LeftChest
                 && target.View.ModelGear == source ? target.View.Model?.transform : null;
-            var world = source.Drop(1,playSound:false,stickToFeet:false,force:false);
+            var world = source.Drop(MatchPackUnits(source),playSound:false,stickToFeet:false,force:false);
             if (!TryGetLiveGearItem(world,out var item) || item.m_InPlayerInventory) return false;
             item.InitializeInteraction();
             if (contactModel == null) item.transform.position = anchor.position;
@@ -1205,6 +1211,16 @@ public sealed partial class CoreMod
         }
     }
 
+    // Standalone wrists live on the same lit world layer as the body.
+    // Only opt in the two generated pose renderers. Never change the
+    // native FPS source or the visibility of a hidden joined hand.
+    private static void EnableHandShadow(MotionHandVisual hand)
+    {
+        if(hand?.PoseRenderer is {} renderer && renderer &&
+           renderer.shadowCastingMode==UnityEngine.Rendering.ShadowCastingMode.Off)
+            renderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.On;
+    }
+
     private void ChangeTrialMode()
     {
             trialFull = !trialFull;
@@ -1246,8 +1262,9 @@ public sealed partial class CoreMod
         if (hand?.ArticulatedActive != true || (!hand.IsBareHand && !TrialWornNativeHands)
             || !TrialHandActorMatches(hand, trialNativeGloveGear)) return false;
         var skin = hand.Articulated;
-        bool originalMatch = IsP5OriginalMatchWeapon(held)
-            && skin?.AuthoredClip == "FPH_LightSource_Match_Lit_Idle";
+        bool originalMatch = (IsP5OriginalMatchWeapon(held)
+            && skin?.AuthoredClip == "FPH_LightSource_Match_Lit_Idle")
+            || (skin?.AuthoredClip == "FPH_LightSource_Match_Ignite_Idle" && BoxPose(hand) != null);
         bool originalShortwave = IsP5OriginalShortwaveHand(held) && skin?.AuthoredClip == "FPH_Radio_Idle";
         bool originalCamera = IsP5OriginalCameraHand(held) && skin?.AuthoredClip == "FPH_Camera_Idle";
         bool originalCartridge = skin?.AuthoredClip == "FPH_FlareGun_Reload"
@@ -1259,10 +1276,12 @@ public sealed partial class CoreMod
         bool trackedManipulation = role != P5NativeManipulationKind.None
             && skin != null && skin.NativeManipulationFrame == Time.frameCount
             && skin.NativeManipulationRole == P5NativeManipulationName(role);
-        if (!roadFlare && !glovedTorch && !originalMatch && !originalShortwave && !originalCamera && !originalCartridge && !trackedManipulation && !HasVisualGun(held)
+        bool holdingStone = HoldsSeatedStone(held);
+        bool aimingStone = holdingStone || (skin?.AuthoredClip == StoneAimClip && StonePoseOwner(stoneOwner));
+        if (!aimingStone && !roadFlare && !glovedTorch && !originalMatch && !originalShortwave && !originalCamera && !originalCartridge && !trackedManipulation && !HasVisualGun(held)
             && !ShowSupportHand(held)
             && !TryP5NativeMechanicalOwner(held,out _)) return false;
-        if (skin == null || (!trackedManipulation && !skin.AuthoredWeaponRelative) || skin.Renderer != hand.PoseRenderer
+        if (skin == null || (!holdingStone && !trackedManipulation && !skin.AuthoredWeaponRelative) || skin.Renderer != hand.PoseRenderer
             || ((roadFlare || glovedTorch) && skin.AuthoredClip is not ("FPH_LightSource_Generic_Lit_Idle" or "FPH_LightSource_Generic_Unlit_Idle"))) return false;
         if (hand.ConnectedWrist is { } cached && cached.Renderer == skin.Renderer && cached.LiveJoint != null) {
             input = cached;
@@ -1439,7 +1458,7 @@ public sealed partial class CoreMod
                     nativePalmAlong = (input.LiveMiddle.position - input.LiveJoint.position).normalized;
                     // Align the wrist guides with the same live gun hand, including
                     // twist. Tracking can still roll independently of a braced hand.
-                    if(hand.HasNativeWrist && (utility || HasVisualGun(physical) ||
+                    if(hand.HasNativeWrist && (utility || HoldsSeatedStone(physical) || StonePoseOwner(stoneOwner) || HasVisualGun(physical) ||
                         ShowSupportHand(physical)))
                     {
                         var tracked=hand.HandObject.transform.rotation;
@@ -1457,6 +1476,8 @@ public sealed partial class CoreMod
                     (bare && physical.NativeEquippedItem.m_KeroseneLampItem != null)));
                 trialRig.PoseTrackedArm(i,hand.LegacyPoseRenderer.transform,held && !authoredHand && !usesTrackedGrip ? physical.NativeWeaponTransform : null,
                     trialDeltas[i],wrist,frame,Time.unscaledDeltaTime,trackedReach,nativePalmAlong);
+                if (trialFull && !nativeHands && bare && physical.UtilityGrip?.WaterCanRadius > 0f)
+                    FitBodyWaterThumb(i,hand);
                 if (held && bare && i == 1 && actor == "Astrid"
                     && physical.NativeEquippedItem.m_TorchItem != null)
                     trialRig.RelieveRightTorchThumb(physical.NativeWeaponTransform);
@@ -1479,6 +1500,8 @@ public sealed partial class CoreMod
                 && !HandOwnsItem(shownLeft) && !HandOwnsItem(shownRight)
                 && !_leftGripButton.Held && !_rightGripButton.Held);
             if (!trialFull) {
+                EnableHandShadow(left);
+                EnableHandShadow(right);
                 bool reachable = trialRig.ReachError <= .08f;
                 trialRig.SetMode(false, reachable);
                 var held = owner == 1 ? shownLeft : shownRight;

@@ -73,7 +73,7 @@ public sealed partial class CoreMod
     private sealed class P5ArticulatedHandSkin
     {
         public GameObject Root;public Transform Normalizer;public Mesh Mesh;public SkinnedMeshRenderer Renderer;
-        public Transform[] Nodes,Palette;public P5HandSkinSource.Node[] SourceNodes;
+        public Transform[] Nodes,Palette,StoneThumb;public P5HandSkinSource.Node[] SourceNodes;
         public Transform[] CapBones;public int[] CapRing;
         public Vector3[] Rest;public BoneWeight[] Weights;public Matrix4x4[] Bind,Skin;
         public int NativeCount;public bool Faulted;public float BaselineError;
@@ -229,6 +229,9 @@ public sealed partial class CoreMod
     {
         var hand=EncounterHand(visual.Right);
         if(_p5WristCalibrationActive||_calibrationHand!=null&&!P5OriginalGunItemCalibration(hand))return false;
+        if(HoldsSeatedStone(hand) || (stoneOwner!=null && StonePoseOwner(stoneOwner)))return true;
+        if(WaterCanBinding(visual)!=null)return true;
+        if(BoxPose(visual)!=null)return true;
         if(HasP5CustomGunHandPose(hand))return false;
         return (HasVisualGun(hand)||IsP5OriginalUtilityHand(hand))||ShowSupportHand(hand)
             ||TryP5NativeMechanicalOwner(hand,out _)
@@ -277,6 +280,8 @@ public sealed partial class CoreMod
                 else continue;
                 skin.Nodes[i].localRotation=node.Rotation*Quaternion.Slerp(Quaternion.identity,delta,Mathf.Clamp01(value));
             }
+            if(HoldsSeatedStone(EncounterHand(visual.Right)))FitStoneFingers(visual,skin,stoneBlend);
+            if(!authored && WaterCanBinding(visual) is {} can)FitWaterCan(visual,skin,can);
             UpdateP5NativePalmarContact(visual,skin,authored&&!skin.AuthoredWeaponRelative);
             var inverse=skin.Renderer.transform.worldToLocalMatrix;
             for(int b=0;b<skin.Palette.Length;b++)skin.Skin[b]=inverse*skin.Palette[b].localToWorldMatrix*skin.Bind[b];

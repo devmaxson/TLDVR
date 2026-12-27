@@ -30,8 +30,7 @@ public sealed partial class CoreMod
     private bool KeepTouchedPose(GearItem gear, PhysicalHandGrabState hand, GripProfile profile)
     {
         if(gear.name=="GEAR_RecycledCan" && CanScoop(gear.m_CookingPotItem))return true;
-        if ((gear.name=="GEAR_HandheldShortwave" && GetGripCalibrationPose(gear,hand.Right,false)==null) ||
-            (gear.name=="GEAR_Camera" && FieldInspection(gear))) return true;
+        if (gear.name=="GEAR_HandheldShortwave" && GetGripCalibrationPose(gear,hand.Right,false)==null) return true;
         if (UsesP5SmallAmmoGrip(gear) || IsReadableCover(StockBookSource(gear.name)) ||
             IsPackedStockBedroll(gear) || gear.m_StoneItem!=null || gear.m_MatchesItem!=null ||
             gear.m_TorchItem!=null || gear.m_FlareItem!=null || gear.m_NoiseMakerItem!=null || IsArrowGear(gear) ||

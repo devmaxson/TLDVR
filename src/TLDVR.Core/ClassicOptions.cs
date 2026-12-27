@@ -69,7 +69,7 @@ public sealed partial class CoreMod
             bool steering=axes.sqrMagnitude>.36f;
             if(!classicNavigationHeld && steering){
                 if(Mathf.Abs(axes.y)>Mathf.Abs(axes.x)){
-                    var order=vrRows.Select(row=>10+row).Concat(new[]{5,6,7,2,3,4}).ToArray();
+                    var order=vrRows.Select(row=>10+row).Concat(new[]{vrMore?9:8,5,6,7,2,3,4}).ToArray();
                     int index=Array.IndexOf(order,vrHover);
                     vrHover=order[Math.Clamp(index+(axes.y<0?1:-1),0,order.Length-1)];
                     vrDrawDirty=true;

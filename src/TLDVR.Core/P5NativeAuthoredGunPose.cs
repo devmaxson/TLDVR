@@ -128,14 +128,15 @@ public sealed partial class CoreMod
         bool originalLight=IsP5OriginalLightHand(hand);
         bool shortwave=IsP5OriginalShortwaveHand(hand);
         bool camera=IsP5OriginalCameraHand(hand);
-        bool originalUtility=originalLight||shortwave||camera;
+        bool stone=StonePoseOwner(hand);
+        bool originalUtility=originalLight||shortwave||camera||stone;
         bool torch=originalLight&&hand.NativeEquippedItem.m_TorchItem!=null;
         bool match=originalLight&&IsP5OriginalMatchWeapon(hand);
         bool lightBurning=originalLight&&!match&&(torch?hand.NativeEquippedItem.m_TorchItem.IsBurning():hand.NativeEquippedItem.m_FlareItem.IsBurning());
         // The native inventory visualization is the single match. Its original
         // held pinch comes from the inspected paired Match idle. Ignition and
         // the independently grabbable closed boxes keep their existing paths.
-        string utilityClip=camera?"FPH_Camera_Idle":shortwave?"FPH_Radio_Idle":match?"FPH_LightSource_Match_Lit_Idle":originalLight
+        string utilityClip=stone?StoneAimClip:camera?"FPH_Camera_Idle":shortwave?"FPH_Radio_Idle":match?"FPH_LightSource_Match_Lit_Idle":originalLight
             ?(lightBurning?"FPH_LightSource_Generic_Lit_Idle":"FPH_LightSource_Generic_Unlit_Idle"):null;
         if(originalUtility&&(mechanicalGrip||cartridge!=null))return null;
         bool cartridgeGrip=cartridge!=null;
@@ -154,7 +155,7 @@ public sealed partial class CoreMod
             var originalWeapon=prefabCartridge?cartridgeSource:hand.NativeWeapon;
             var weapon=originalWeapon?.m_Animator;
             if(player?.avatar==null||player.runtimeAnimatorController==null
-                || !shortwave && (weapon?.avatar==null||weapon.runtimeAnimatorController==null))
+                || !stone && !shortwave && (weapon?.avatar==null||weapon.runtimeAnimatorController==null))
                 throw new InvalidOperationException("Original player/weapon Animator references unavailable");
             GunType? type=originalUtility?null:prefabCartridge?GunType.FlareGun:hand.NativeEquippedItem.m_GunItem.m_GunType;
             if(cartridgeGrip&&(type!=GunType.FlareGun||cartridge.m_AmmoItem?.m_AmmoForGunType!=GunType.FlareGun))
@@ -188,11 +189,19 @@ public sealed partial class CoreMod
             // The native controller contains homonymous reload clips. Match the
             // original name AND measured length, as qualified by source helper45.
             if(cartridgeGrip){clip="FPH_FlareGun_Reload";gunClip="FlareGun_Reload";}
-            var handClip=Exact(player,clip,camera?1.6666667f:shortwave?7.7333336f:match?2.4f:originalLight?6.3333335f:cartridgeGrip?5.4f:mechanicalGrip?mechanicalLength:-1);
-            var originalGunClip=shortwave?null:Exact(weapon,gunClip,camera?1.6666667f:-1f);
+            var handClip=Exact(player,clip,stone?2.5f:camera?1.6666667f:shortwave?7.7333336f:match?2.4f:originalLight?6.3333335f:cartridgeGrip?5.4f:mechanicalGrip?mechanicalLength:-1);
+            var originalGunClip=stone||shortwave?null:Exact(weapon,gunClip,camera?1.6666667f:-1f);
             Transform body,bodySource=null;
             Matrix4x4 liveBodyToDetached;
-            if (shortwave)
+            if (stone)
+            {
+                if(hand.NativeSourceProp?.name!="right_prop_point" || originalWeapon?.name!="FPH_Stone(Clone)")
+                    throw new InvalidOperationException("Stone prop unavailable");
+                body=hand.NativeSourceProp;
+                liveBodyToDetached=Matrix4x4.identity;
+                gunClip=null;
+            }
+            else if (shortwave)
             {
                 // BindNativeReceiver reparents the actual radio branches into
                 // a root initialized at this exact original native prop point.
@@ -258,7 +267,7 @@ public sealed partial class CoreMod
             Animator Owned(Transform t,Avatar avatar){var a=t.gameObject.AddComponent<Animator>();a.avatar=avatar;a.fireEvents=false;
                 a.applyRootMotion=false;a.cullingMode=AnimatorCullingMode.AlwaysAnimate;return a;}
             var pa=Owned(root,player.avatar);
-            var ga=shortwave?null:Owned(copies[weapon.transform.GetInstanceID()],weapon.avatar);
+            var ga=stone||shortwave?null:Owned(copies[weapon.transform.GetInstanceID()],weapon.avatar);
             holder.SetActive(true);pa.Rebind();ga?.Rebind();
             UnityEngine.Bindings.ManagedSpanWrapper empty=default;PlayableGraph.Create_Injected(ref empty,out graph);
             AnimationPlayableOutput Output(Animator a,AnimationClip c,out AnimationClipPlayable p){
@@ -354,6 +363,32 @@ public sealed partial class CoreMod
                 // positive firearm/Flare geometry and all physical authority.
                 captured.MirrorNormal=liveBodyToDetached.MultiplyVector(Vector3.right).normalized;
                 captured.MirrorPoint=liveBodyToDetached.MultiplyPoint3x4(Vector3.zero);
+                if(match && !hand.Right && bodySource){
+                    // The animator joint is not the centre line of the wood.
+                    // Reflect the hand around the shaft of the displayed stick.
+                    var raw=bodySource.GetComponent<SkinnedMeshRenderer>()?.sharedMesh;
+                    var part=target.GetComponentsInChildren<MeshFilter>(true).FirstOrDefault(f=>
+                        f && f.gameObject.activeInHierarchy && f.sharedMesh?.vertexCount==57 &&
+                        f.name.EndsWith("WoodenMatchMesh",StringComparison.Ordinal));
+                    if(part && raw?.isReadable==true && part.sharedMesh.isReadable){
+                        var a=raw.vertices;var b=part.sharedMesh.vertices;
+                        Vector3 low=default,high=default;int nl=0,nh=0;
+                        var cut=raw.bounds;
+                        for(int k=0;k<a.Length && k<b.Length;k++){
+                            if(a[k].y<=cut.min.y+.003f){low+=b[k];nl++;}
+                            if(a[k].y>=cut.max.y-.004f){high+=b[k];nh++;}
+                        }
+                        if(nl>=2 && nh>=2){
+                            var root=target.InverseTransformPoint(part.transform.TransformPoint(low/nl));
+                            var tip=target.InverseTransformPoint(part.transform.TransformPoint(high/nh));
+                            var n=Vector3.ProjectOnPlane(captured.MirrorNormal,tip-root);
+                            if(n.sqrMagnitude>.04f && (tip-root).sqrMagnitude>.0001f){
+                                captured.MirrorNormal=n.normalized;
+                                captured.MirrorPoint=root;
+                            }
+                        }
+                    }
+                }
             }
             else if(cartridgeGrip){captured.MirrorNormal=Vector3.right;captured.MirrorPoint=new Vector3(0,.02668234f,0);}
             else if(preview)
@@ -410,7 +445,7 @@ public sealed partial class CoreMod
             }else result.ReleaseClip=camera?"Original Camera idle hand":shortwave?"Original Shortwave idle hand":originalLight?"Original complete native light unlit/lit hand":mechanicalGrip?"Original retained Rifle bolt role; source Right anatomy":"Original neutral; verified identical FlareGun Idle/Aim index";
             P5OwnedPoseGraph.Destroy(ref graph);if(graph.IsValid())throw new InvalidOperationException("Owned original pose graph destruction failed");
             result.Clip=clip;result.WeaponClip=gunClip;result.Faulted=false;
-            LoggerInstance.Msg($"P5-AUTHORED-GRIP captured type={(camera?"Camera":shortwave?"Shortwave":match?"Match":originalLight?(torch?"Torch":"FlareA"):type.ToString())} right={hand.Right} handClip={clip} gunClip={gunClip} bones={result.LocalRotations.Count} originalWrites=False trackedInputUnchanged=True boltRole={mechanicalGrip} sourceNormalizedTime={result.SourceNormalizedTime:R} closingBranch={mechanicalClosing} cachedStrokeFrames={result.MechanicalFrames?.Length??0}");
+            LoggerInstance.Msg($"P5-AUTHORED-GRIP captured type={(stone?"Stone":camera?"Camera":shortwave?"Shortwave":match?"Match":originalLight?(torch?"Torch":"FlareA"):type.ToString())} right={hand.Right} handClip={clip} gunClip={gunClip} bones={result.LocalRotations.Count} originalWrites=False trackedInputUnchanged=True boltRole={mechanicalGrip} sourceNormalizedTime={result.SourceNormalizedTime:R} closingBranch={mechanicalClosing} cachedStrokeFrames={result.MechanicalFrames?.Length??0}");
             return result;
         }catch(Exception e){result.Faulted=true;Cache(result);LoggerInstance.Warning($"P5-AUTHORED-GRIP existing grip retained: {e.GetType().Name}:{e.Message}");return null;}
         finally{
@@ -449,6 +484,14 @@ public sealed partial class CoreMod
     {
         var hand=EncounterHand(visual.Right);
         originalRight=visual.Right;mirror=false;pose=null;
+        if(stoneOwner!=null && StonePoseOwner(stoneOwner)){
+            originalRight=hand==stoneOwner;
+            mirror=visual.Right!=originalRight;
+            pose=GetP5AuthoredGunPose(stoneOwner);
+            return pose!=null;
+        }
+        pose=BoxPose(visual);
+        if(pose!=null){originalRight=false;mirror=visual.Right;return true;}
         pose=GetP5OriginalFlareCartridge(hand);
         if(pose!=null){originalRight=false;mirror=visual.Right;return true;}
         // These established VR poses use the original target model's own
@@ -535,6 +578,8 @@ public sealed partial class CoreMod
     }
     private bool AlignP5AuthoredPrimaryGrip(PhysicalHandGrabState hand,Quaternion rotation,ref Vector3 position)
     {
+        // A stone is seated in the tracked palm frame, never at the generic gun pivot.
+        if(StonePoseOwner(hand))return false;
         if(_calibrationHand!=null&&!P5OriginalGunItemCalibration(hand)||_p5WristCalibrationActive||HasP5CustomGunHandPose(hand))return false;
         var hv=_motionHandVisuals.FirstOrDefault(v=>v.Right==hand.Right&&v.HandObject?.activeInHierarchy==true&&v.HasNativeWrist);
         if(hv?.SkinSource==null)return false;var pose=GetP5AuthoredGunPose(hand);if(pose==null)return false;
@@ -682,14 +727,18 @@ public sealed partial class CoreMod
         // Keep its authored palm on the torch while retaining the actor's hand scale.
         bool gunHand = !pose.MechanicalPartRelative && visual.SkinSource!=null &&
             (HasVisualGun(owner) || ShowSupportHand(owner));
-        float handScale = nativeTorchHand ? pose.RigScale : assemblyScale;
+        // Both stone hands use the player's regular hand metric. The world
+        // stone is larger than its first-person prop and must not grow the hands.
+        bool stoneHands=pose.Clip==StoneAimClip;
+        float handScale = stoneHands ? visual.SkinSource.GeometryScale :
+            nativeTorchHand ? pose.RigScale : assemblyScale;
         if(gunHand){
             float neutral=visual.SkinSource.GeometryScale;
             if(neutral>assemblyScale*.68f && neutral<assemblyScale*1.35f)handScale=neutral;
         }
         if (!float.IsFinite(handScale) || handScale <= 0f || assemblyScale <= 0f) return false;
         var gripPalm = rightSource ? pose.RightPalm : pose.LeftPalm;
-        if ((nativeTorchHand || gunHand) && mirror)
+        if ((nativeTorchHand || gunHand || stoneHands) && mirror)
             gripPalm = pose.MirrorPoint + ReflectP5Anatomy(gripPalm-pose.MirrorPoint,pose.MirrorNormal);
         var handSlide=Vector3.zero;
         bool supportPose = gunHand && !rightSource && ShowSupportHand(owner) &&
@@ -720,16 +769,19 @@ public sealed partial class CoreMod
         // the carpal helpers outside the wrist hierarchy stayed on the gun.
         var enterDelta=Quaternion.identity;
         var enterShift=Vector3.zero;
-        float amount = supportPose ? _p5RifleSupport.HandBlend : 1f;
-        if (amount < 1f) {
+        float amount = stoneHands ? Mathf.SmoothStep(0f,1f,stoneBlend) : supportPose ? _p5RifleSupport.HandBlend : 1f;
+        // Each stone hand keeps its tracked wrist. Only the articulation
+        // comes from the original animation, independent of the prop pivot.
+        bool guide=stoneHands;
+        if (guide || amount < 1f) {
             var relative=visual.HandObject.transform;
             var name=mirror?P5OppositeAnatomy(skin.SourceNodes[targetWrist].Name):skin.SourceNodes[targetWrist].Name;
             if(name!=null && pose.Bones.TryGetValue(name,out var src)){
                 var pos=mirror?pose.MirrorPoint+ReflectP5Anatomy(src.Position-pose.MirrorPoint,pose.MirrorNormal):src.Position;
                 var origin=attachment.TransformPoint(gripPalm+handSlide+(pos-gripPalm)*(handScale/assemblyScale));
                 var rot=alignment*AnatomicalRotation(targetWrist,name,src.Rotation);
-                enterDelta=Quaternion.Slerp(relative.rotation*visual.NativeWristRotation,rot,amount)*Quaternion.Inverse(rot);
-                enterShift=Vector3.Lerp(relative.TransformPoint(visual.NativeWristLocal),origin,amount)-enterDelta*origin;
+                enterDelta=Quaternion.Slerp(relative.rotation*visual.NativeWristRotation,rot,guide?0:amount)*Quaternion.Inverse(rot);
+                enterShift=Vector3.Lerp(relative.TransformPoint(visual.NativeWristLocal),origin,guide?0:amount)-enterDelta*origin;
             }
         }
         for(int i=0;i<skin.Nodes.Length;i++){
@@ -745,7 +797,7 @@ public sealed partial class CoreMod
             }else{
                 var position=authored.Position;
                 if(mirror)position=pose.MirrorPoint+ReflectP5Anatomy(position-pose.MirrorPoint,pose.MirrorNormal);
-                if (nativeTorchHand || gunHand) position = gripPalm + handSlide + (position - gripPalm) * (handScale / assemblyScale);
+                if (nativeTorchHand || gunHand || stoneHands) position = gripPalm + handSlide + (position - gripPalm) * (handScale / assemblyScale);
                 skin.Nodes[i].SetPositionAndRotation(enterShift+enterDelta*attachment.TransformPoint(position),enterDelta*alignment*rotation);
             }
         }
@@ -776,8 +828,8 @@ public sealed partial class CoreMod
         // analytic tangency, palmar morph or controller-wrist fitting.
         var sourceWrist=rightSource?pose.RightWrist:pose.LeftWrist;
         if(mirror)sourceWrist=pose.MirrorPoint+ReflectP5Anatomy(sourceWrist-pose.MirrorPoint,pose.MirrorNormal);
-        if(gunHand)sourceWrist=gripPalm+handSlide+(sourceWrist-gripPalm)*(handScale/assemblyScale);
-        skin.AuthoredSourceWristError=(skin.Nodes[targetWrist].position-attachment.TransformPoint(sourceWrist)).magnitude;
+        if(gunHand || stoneHands)sourceWrist=gripPalm+handSlide+(sourceWrist-gripPalm)*(handScale/assemblyScale);
+        skin.AuthoredSourceWristError=(skin.Nodes[targetWrist].position-(enterShift+enterDelta*attachment.TransformPoint(sourceWrist))).magnitude;
         skin.AuthoredClip=pose.Clip;skin.AuthoredWeaponClip=pose.WeaponClip;skin.AuthoredMirrored=mirror;skin.AuthoredRightSource=rightSource;
         skin.AuthoredSourceNormalizedTime=pose.SourceNormalizedTime;skin.AuthoredMechanicalClosing=pose.MechanicalClosing;
         skin.AuthoredFrame=Time.frameCount;

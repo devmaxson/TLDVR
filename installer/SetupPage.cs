@@ -45,6 +45,10 @@ partial class Setup {
             var b=new PaperButton(accent){Text=text,Left=x,Top=y,Width=w,Height=accent?53:43};
             Controls.Add(b);return b;
         }
+        Button FooterLink(string text,int x,int width){
+            var link=new FooterButton{Text=text,Left=x,Top=498,Width=width,Height=41};
+            Controls.Add(link);return link;
+        }
         TextBox path;
         Label state,vr,loader,xr,note,version;
         Button browse,go,undo,close,notices,support;
@@ -86,25 +90,28 @@ partial class Setup {
             state=LabelAt("",76,StatusCenterY-19,719,38,23,Ice);state.Font=Display(25);
             state.TextAlign=ContentAlignment.MiddleLeft;
             vr=new Label();loader=new Label();xr=new Label();
-            note=LabelAt(first,79,344,706,108,16,Pale);
+            note=LabelAt(first,79,349,706,108,16,Pale);
             note.BackColor=Color.FromArgb(29,34,35);
             note.TextAlign=ContentAlignment.MiddleLeft;
-            removeSettings=new CheckBox{Left=79,Top=351,Width=700,Height=32,Text=L("Persönliche VR-Einstellungen entfernen","Remove personal VR settings"),Font=Type("Segoe UI",16),ForeColor=Ice,BackColor=PanelColor,Visible=false};
+            removeSettings=new CheckBox{Left=79,Top=351,Width=700,Height=32,Text=L("Auch meine VR-Einstellungen löschen","Remove personal VR settings"),Font=Type("Segoe UI",16),ForeColor=Ice,BackColor=PanelColor,Visible=false};
             Controls.Add(removeSettings);
             bar=new ProgressStrip{Left=40,Width=756,Height=4,Top=459,Visible=false};
             Controls.Add(bar);
-            version=LabelAt("v"+Version,39,508,153,28,15,Pale);
+            version=LabelAt("TLDVR   ·   "+Version,39,504,153,29,14,Pale);
+            version.TextAlign=ContentAlignment.MiddleLeft;
             version.BackColor=Color.FromArgb(29,34,35);
-            notices=ButtonAt(L("Hinweise","Notices"),329,497,108,false);
-            support=ButtonAt(L("Hilfe","Support"),207,497,119,false);
             undo=ButtonAt("",39,497,154,false);
-            close=ButtonAt(L("Abbrechen","Cancel"),446,497,132,false);
+            support=FooterLink(L("Fehler melden","Report a bug"),203,129);
+            notices=FooterLink(L("Lizenzen","Licenses"),335,111);
+            help.SetToolTip(support,"GitHub · TLDVR Issues");
+            help.SetToolTip(notices,L("Lizenz und Hinweise","License and notices"));
+            close=ButtonAt(L("Abbrechen","Cancel"),464,497,132,false);
             go=ButtonAt("",606,492,190,true);
             notices.Click+=delegate{ShowNotices();};
             support.Click+=delegate{try{System.Diagnostics.Process.Start("https://github.com/devmaxson/TLDVR/issues");}catch{}};
-            close.Click+=delegate{if(!busy){if(removing&&!done){removing=false;Inspect();}else Close();}};
+            close.Click+=delegate{if(!busy){if(removing&&!done){removing=false;removeSettings.Checked=false;Inspect();}else Close();}};
             browse.Click+=delegate{using(var b=new OpenFileDialog{Title="The Long Dark",Filter="The Long Dark|tld.exe",FileName="tld.exe"})if(b.ShowDialog()==DialogResult.OK){path.Text=Path.GetDirectoryName(b.FileName);Inspect();}};
-            path.TextChanged+=delegate{if(!busy){ResetSelection();validatePath.Stop();validatePath.Start();}};
+            path.TextChanged+=delegate{if(!busy){removing=false;removeSettings.Checked=false;ResetSelection();validatePath.Stop();validatePath.Start();}};
             validatePath.Tick+=delegate{validatePath.Stop();if(!busy)Inspect();};
             FormClosed+=delegate{validatePath.Dispose();};
             path.KeyDown+=delegate(object o,KeyEventArgs e){if(e.KeyCode==Keys.Enter)e.SuppressKeyPress=true;};
@@ -129,12 +136,12 @@ partial class Setup {
         void ResetSelection(){
             go.Enabled=undo.Enabled=undo.Visible=updating=false;
             support.Visible=version.Visible=true;
-            removeSettings.Visible=false;note.Top=344;note.Height=108;
+            removeSettings.Visible=false;note.Top=349;note.Height=108;
             browse.Enabled=path.Enabled=true;
             close.Text=L("Abbrechen","Cancel");close.Visible=true;
             vr.ForeColor=loader.ForeColor=xr.ForeColor=Pale;
             vr.Text=loader.Text=xr.Text="–";
-            go.Text=L("Installieren","Install");undo.Text=L("Mod entfernen","Uninstall");note.Text=folderHint;
+            go.Text=L("Installieren","Install");undo.Text=L("Mod entfernen","Remove mod");note.Text=folderHint;
             state.Text=L("Spielordner auswählen","Choose the game folder");
         }
         internal void Inspect(){
@@ -151,12 +158,14 @@ partial class Setup {
                 bool own=active&&File.Exists(marker)&&File.ReadAllText(marker,Utf).Trim()==Hash;
                 string core=Sha(At(d,Core)),diag=Sha(At(d,Diagnostic));
                 updating=PreviousPackage(d,core,diag);
+                if(updating)active=false;
                 bool present=core!="-"||diag!="-";
                 bool has=Sha(At(d,"MelonLoader/net6/MelonLoader.dll"))==Loader&&(Sha(At(d,"winhttp.dll"))==Proxy||Sha(At(d,"version.dll"))==Proxy);
                 bool clash=!has && (File.Exists(At(d,"winhttp.dll"))||File.Exists(At(d,"version.dll"))||Directory.Exists(At(d,"MelonLoader")));
                 var plugins=File.ReadAllLines(At(d,Boot)).Where(s=>s.TrimStart().StartsWith("xrsdk-pre-init-library",StringComparison.OrdinalIgnoreCase)).ToArray();
                 bool conflict=plugins.Length>1||plugins.Length==1&&plugins[0].Trim()!=XR;
-                bool linked=File.Exists(At(d,"tld_Data/Plugins/x86_64/UnityOpenXR.dll"))&&File.Exists(At(d,"tld_Data/Plugins/x86_64/openxr_loader.dll"))&&plugins.Length==1&&!conflict;
+                bool linked=File.Exists(At(d,"tld_Data/Plugins/x86_64/UnityOpenXR.dll"))&&File.Exists(At(d,"tld_Data/Plugins/x86_64/openxr_loader.dll"))&&
+                    File.Exists(At(d,"tld_Data/UnitySubsystems/UnityOpenXR/UnitySubsystemsManifest.json"))&&plugins.Length==1&&!conflict;
                 bool current=CurrentPair(core,diag)&&Sha(At(d,"TLDVR/build.txt"))==CurrentBuild;
                 bool foreign=present&&!active&&!updating&&!current&&!LegacyPair(core,diag);
                 bool damaged=active&&(!own||!current||!has||!linked);
@@ -172,8 +181,8 @@ partial class Setup {
                 }else if(updating&&!blocked){
                     state.Text=L("Update verfügbar","Update available");
                     vr.ForeColor=Gold;go.Text=L("Aktualisieren","Update");
-                    note.Text=L("Die bisherige Version wird gesichert. Spielstände und Einstellungen bleiben erhalten.",
-                        "Setup backs up the previous version and preserves your saves and settings.");
+                    note.Text=L("Deine Spielstände und Einstellungen bleiben erhalten.",
+                        "Your saves and settings are preserved.");
                 }else state.Text=L("Bereit zur Installation","Ready to install");
                 if(damaged){
                     state.Text=L("Installation unvollständig","Incomplete installation");
@@ -192,10 +201,16 @@ partial class Setup {
                     state.Text=L("Unbekannter Mod-Loader","Unknown mod loader");loader.ForeColor=Gold;
                     note.Text=L("Für diese Mod wird MelonLoader 0.7.3 benötigt. Der vorhandene Loader bleibt unverändert.","This mod requires MelonLoader 0.7.3. The existing loader will be left untouched.");
                 }
-                if(!active)removing=false;
-                undo.Visible=undo.Enabled=active&&!removing;
-                version.Visible=!undo.Visible;
-                if(active&&File.Exists(At(folder,"original/TLDVR/build.txt")))undo.Text=L("Vorherige Version","Restore previous version");
+                if(!blocked && has && LoaderDisabled(d)){
+                    state.Text=L("Prüfung erforderlich","Check required");
+                    loader.ForeColor=Gold;
+                    note.Text=L("MelonLoader ist ausgeschaltet. Prüfe in UserData/Loader.cfg unter [loader] den Eintrag disable und in Steam die Startoption --no-mods.",
+                        "MelonLoader is disabled. Check disable under [loader] in UserData/Loader.cfg and the --no-mods launch option in Steam.");
+                }
+                bool canRemove=active||updating;
+                if(!canRemove)removing=false;
+                undo.Visible=undo.Enabled=canRemove&&!removing;
+                version.Visible=!canRemove||removing;
                 if(active)go.Text=L("Installation prüfen","Verify installation");
                 go.Enabled=!conflict&&!foreign&&(!clash||own)&&(!active||own);
 #if PRIVATE_QA
@@ -211,12 +226,12 @@ partial class Setup {
                 }
 #endif
                 if(active&&!own)note.Text=L("Der letzte Vorgang wurde nicht abgeschlossen. Stelle den vorherigen Stand wieder her.","The last operation did not complete. Restore the previous installation.");
-                if(own)go.Text=L("Reparieren","Repair");
-                if(removing&&active){
+                if(own&&!updating)go.Text=L("Reparieren","Repair");
+                if(removing&&canRemove){
                     state.Text=L("Mod entfernen?","Uninstall mod?");
                     note.Text=L("Deine Spielstände bleiben erhalten.","Your saves will be preserved.");
-                    note.Top=392;note.Height=64;removeSettings.Visible=true;
-                    go.Text=L("Mod entfernen","Uninstall");go.Enabled=true;
+                    note.Top=386;note.Height=64;removeSettings.Visible=true;
+                    go.Text=L("Mod entfernen","Remove mod");go.Enabled=true;
                     close.Text=L("Zurück","Back");browse.Enabled=path.Enabled=false;
                 }
             }catch(Exception ex){ResetSelection();state.Text=L("Ordner nicht verfügbar","Folder unavailable");note.Text=ex.Message;}
@@ -230,11 +245,11 @@ partial class Setup {
             if(done){Close();return;}
             validatePath.Stop();
             bool keep=!removeSettings.Checked;
-            string d=path.Text;bool wasRemoving=removing,verify=!removing&&undo.Enabled;
+            string d=path.Text;bool wasRemoving=removing,verify=!removing&&!updating&&undo.Enabled;
             busy=bar.Visible=true;go.Enabled=undo.Enabled=browse.Enabled=path.Enabled=notices.Enabled=support.Enabled=close.Enabled=removeSettings.Enabled=false;
             Invalidate(new Rectangle(40,281,34,36));
             note.Text=L("Dateien werden auf Vollständigkeit geprüft …","Checking file integrity …");
-            state.Text=removing?L("Wiederherstellung läuft …","Restoring …"):verify?L("Installation wird geprüft …","Verifying …"):updating?L("Update läuft …","Updating …"):L("Installation läuft …","Installing …");
+            state.Text=removing?L("Mod wird entfernt …","Uninstalling …"):verify?L("Installation wird geprüft …","Verifying …"):updating?L("Update läuft …","Updating …"):L("Installation läuft …","Installing …");
             string message;bool succeeded=false;
             try{
 #if !PRIVATE_QA

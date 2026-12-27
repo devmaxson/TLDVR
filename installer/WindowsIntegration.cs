@@ -56,7 +56,11 @@ partial class Setup {
  }
  static void Unregister(string root,string vault){
     PriorEntry(root,vault,false);
-    var path=EntryKey(root);
+    UnregisterVersion(root,Version);
+ }
+ static void UnregisterVersion(string root,string version){
+    string vault=Vault(root,version);
+    var path=EntryKey(root).Replace(Version+"-",version+"-");
     using(var k=Registry.CurrentUser.OpenSubKey(path)){
        if(k==null || (string)k.GetValue("UninstallString")!=Command(root,vault))return;
     }

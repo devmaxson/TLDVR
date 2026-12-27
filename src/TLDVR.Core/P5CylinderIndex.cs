@@ -22,7 +22,7 @@ public sealed partial class CoreMod
             s.CylinderTarget=Vector3.ProjectOnPlane(source.InverseTransformPoint(emission.position)-s.CylinderPivot,s.CylinderAxis);
             if(s.CylinderTarget.sqrMagnitude<.00001f)return;
             s.CylinderParts=s.MovingParts.Where(t=>t!=null
-                &&(t.name.Contains("cylinder_geo",StringComparison.Ordinal)||t.name.Contains("Cartridge",StringComparison.Ordinal))).ToArray();
+                &&RevolverParts.Indexed(t.name,RevolverParts.Variant(s.Gear.name))).ToArray();
             if(s.CylinderParts.Length!=7){s.CylinderParts=null;return;}
         }
         int index=P5Mechanism(s.Gear).RevolverPresentedChamber;

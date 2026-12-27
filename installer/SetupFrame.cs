@@ -55,6 +55,28 @@ partial class Setup {
             }
         }
     }
+    sealed class FooterButton:Button {
+        bool hot;
+        public FooterButton(){
+            DoubleBuffered=true;FlatStyle=FlatStyle.Flat;FlatAppearance.BorderSize=0;
+            Font=Type("Segoe UI",15);BackColor=PanelColor;Cursor=Cursors.Hand;
+            AccessibleRole=AccessibleRole.Link;
+        }
+        protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);hot=true;Invalidate();}
+        protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hot=false;Invalidate();}
+        protected override void OnPaint(PaintEventArgs e){
+            var g=e.Graphics;g.Clear(PanelColor);g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
+            var color=!Enabled?Dim:hot?Gold:Pale;
+            using(var fmt=new StringFormat(StringFormat.GenericTypographic))
+            using(var ink=new SolidBrush(color)){
+                fmt.Alignment=fmt.LineAlignment=StringAlignment.Center;fmt.FormatFlags=StringFormatFlags.NoWrap;
+                float width=g.MeasureString(Text,Font,int.MaxValue,fmt).Width;
+                using(var font=Type("Segoe UI",Math.Min(15f,15f*(Width-6)/Math.Max(1f,width)),hot?FontStyle.Underline:FontStyle.Regular))
+                    g.DrawString(Text,font,ink,ClientRectangle,fmt);
+            }
+            if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(ClientRectangle,-2,-4),color,PanelColor);
+        }
+    }
     sealed class PaperButton:Button {
         bool hot,held;
         readonly bool primary;
@@ -121,7 +143,7 @@ partial class Setup {
                 if(hover==2)Close();
                 else if(hover==1)WindowState=FormWindowState.Minimized;
             };
-            KeyDown+=delegate(object o,KeyEventArgs e){if(e.KeyCode==Keys.Escape)Close();};
+            KeyDown+=delegate(object o,KeyEventArgs e){if(e.KeyCode==Keys.Escape&&!busy){e.SuppressKeyPress=true;if(removing)close.PerformClick();else Close();}};
             FormClosed+=delegate{wordmark.Dispose();vrmark.Dispose();if(emblem!=null)emblem.Dispose();if(scene!=null)scene.Dispose();if(source!=null)source.Dispose();help.Dispose();};
         }
         protected override void OnPaint(PaintEventArgs e){

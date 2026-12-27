@@ -84,6 +84,8 @@ public sealed partial class CoreMod
                 EnsureHandRadial();
                 _handRadialClosing = false;
                 _handRadialSide = _pendingHandRadialSide;
+                radialStickGeneration=int.MinValue;
+                radialToggle=default;
                 _radialButtonWasDown = true;
                 _radialAcceptedSector = -1;
                 ReleaseP5MenuMouse();
@@ -96,6 +98,7 @@ public sealed partial class CoreMod
             {
                 _handRadialDraw.Clear();
                 _handRadialHasOrigin = false;
+                radialStickGeneration=int.MinValue;
                 _handRadialTriggerReady = false;
                 _handRadialSector = -1;
                 return;
@@ -152,7 +155,7 @@ public sealed partial class CoreMod
             if(!newOrigin){
                 // Filter only the picture. Keep the angular selection reference fixed.
                 var offset=Quaternion.Inverse(_handRadialBasis)*(hand.position-_handRadialOrigin);
-                var desired=Vector3.ClampMagnitude(new Vector3(offset.x,offset.y,0)*26f,3.8f);
+                var desired=vrPrefs.RadialStick?Vector3.zero:Vector3.ClampMagnitude(new Vector3(offset.x,offset.y,0)*26f,3.8f);
                 wheelDrift=Vector3.Lerp(wheelDrift,desired,1f-Mathf.Exp(-11f*Time.unscaledDeltaTime));
                 var axis=new Vector3(-wheelDrift.y,wheelDrift.x,0);
                 _handRadial.transform.SetPositionAndRotation(wheelHome,
@@ -184,12 +187,29 @@ public sealed partial class CoreMod
         }
     }
 
+    private RadialToggle radialToggle;
+    private int radialStickGeneration=int.MinValue;
+    private bool RadialOwnsStick(bool right) => vrPrefs.RadialStick &&
+        _handRadialSide==(right?1:-1) && !_handRadialHasOtherPanel;
+
     private int HandRadialIndex()
     {
         var hand = TrackedHandRadialAnchor();
         if (!_handRadialHasOrigin || hand == null) return _handRadialSector = -1;
-        var offset = Quaternion.Inverse(_handRadialBasis) * (hand.position - _handRadialOrigin);
-        _handRadialSector=HandRadialSelection.FromDisplacement(offset.x,offset.y,_handRadialSector);
+        if(vrPrefs.RadialStick){
+            bool right=_handRadialSide>0;
+            bool readable=right?_p5LookStickReadable:_p5WalkStickReadable;
+            if(!readable || !_sessionFocused)radialStickGeneration=int.MinValue;
+            var axis=ReadP5FocusedStick(right?_rightControllerStick:_leftControllerStick,.22f,
+                readable,ref radialStickGeneration);
+            _handRadialSector=HandRadialSelection.FromStick(axis.x,axis.y,_handRadialSector);
+            // Require a return to neutral before walking or turning after selection.
+            if(right)_p5LookArmedGeneration=int.MinValue;
+            else _p5WalkArmedGeneration=int.MinValue;
+        }else{
+            var offset = Quaternion.Inverse(_handRadialBasis) * (hand.position - _handRadialOrigin);
+            _handRadialSector=HandRadialSelection.FromDisplacement(offset.x,offset.y,_handRadialSector);
+        }
         // Releasing on the same sector after entering a submenu is a new
         // selection once the player has moved away from that sector.
         if(_handRadialSector!=_radialAcceptedSector)_radialAcceptedSector=-1;
@@ -201,6 +221,8 @@ public sealed partial class CoreMod
 
     private bool HoldRadialForSelection(bool held)
     {
+        if(vrPrefs.RadialStick && _handRadialSide<0)
+            return radialToggle.KeepOpen(held,TrackedHandRadialAnchor()!=null && !_handRadialHasOtherPanel);
         if(held){
             if(!_radialButtonWasDown)_radialAcceptedSector=-1;
             _radialButtonWasDown=true;
@@ -219,7 +241,7 @@ public sealed partial class CoreMod
         return _radialRelease || _radialKeepSubmenu;
     }
 
-    private bool HandRadialConfirmPressed() => _handRadialTriggerReady && _handRadialHasOrigin &&
+    private bool HandRadialConfirmPressed() => !radialToggle.Closing && _handRadialTriggerReady && _handRadialHasOrigin &&
         TrackedHandRadialAnchor() != null &&
         (_handRadialSide < 0 ? _leftTriggerPressedThisFrame : _rightTriggerPressedThisFrame);
 

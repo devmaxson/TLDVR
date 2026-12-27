@@ -48,7 +48,7 @@ public sealed partial class CoreMod
     {
         if(_p5RenderObserverFault)return;
         try{
-            if(!_sessionStarted||_xrWorldCamera==null||!_xrWorldCamera.enabled||_menuWasOpen||_inspectModeActive)return;
+            if(!_sessionStarted||_xrWorldCamera==null||!_xrWorldCamera.enabled||_titleActive||_p5LoadingPresentationActive||_inspectModeActive)return;
             var now=Time.realtimeSinceStartup;
             SampleP5NativeDisplayStats(now);
             bool stale=now-Mathf.Max(_p5RenderGenerationAt,_p5WorldPostAt)>3f;

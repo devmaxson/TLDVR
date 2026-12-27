@@ -237,8 +237,20 @@ public sealed partial class TrialRig
     private static (WristSurface.Cut Cut, int GloveSkin, bool InnerGloveJoin) CutNativeWrist(
         WristSurface native, NativeWrist wrist)
     {
-        bool driving = native.Materials.Any(material => material != null
+        bool driving = wrist.OriginalHandAsset?.Contains("/FPH_BasicGloves_",StringComparison.OrdinalIgnoreCase)==true
+            || native.Materials.Any(material => material != null
             && material.name.Contains("Driving_Gloves", StringComparison.OrdinalIgnoreCase));
+        // The small closed leather loops of driving gloves can be closer
+        // to the joint than the true cuff. Check the physical cross-section,
+        // including on mirrored gloves whose interior ring has only 8 points.
+        float Width(WristSurface.Cut c)
+        {
+            var points=c.Rings[0].Select(i=>c.Vertices[i].Read(native.Positions)).ToArray();
+            float span=0;
+            for(int i=0;i<points.Length;i++)for(int j=0;j<i;j++)
+                span=Mathf.Max(span,(points[i]-points[j]).sqrMagnitude);
+            return Mathf.Sqrt(span);
+        }
         if (driving && wrist.OriginalRim is { Length: >= 6 })
         {
             int skin = wrist.AnatomySubmesh;
@@ -247,16 +259,24 @@ public sealed partial class TrialRig
                 foreach (float cut in new[] { .010f, .017f, .023f, .030f })
                 {
                     var skinCut = native.Slice(skin, p => Vector3.Dot(p - wrist.Joint, wrist.Along) - cut + .000019f);
-                    if (skinCut != null) return (skinCut, skin, false);
+                    // A slice through the palm may close on a small skin
+                    // island inside the glove instead of its actual cuff.
+                    // In that case use the authored opening and lining below.
+                    if (skinCut != null && Width(skinCut) is >=.053f and <=.122f)
+                        return (skinCut, skin, false);
                 }
             }
 
             // Some variants have multiple intersecting open skin panels.
             // Their proximal opening is qualified for a back cap, but a
             // swept ring there folds back over a separate worn sleeve.
-            var ring = wrist.InteriorJoinRing ?? wrist.OriginalRim;
             var whole = native.Whole();
-            return (new WristSurface.Cut(whole.Vertices, whole.Faces, new[] { ring }), -1, true);
+            foreach(var ring in new[]{wrist.InteriorJoinRing,wrist.OriginalRim})
+            {
+                if(ring==null || ring.Length<6)continue;
+                var opening=new WristSurface.Cut(whole.Vertices,whole.Faces,new[]{ring});
+                if(Width(opening) is >=.053f and <=.122f)return (opening,-1,true);
+            }
         }
         // The fleece mitten has a separate rolled hem. Joining through that hem
         // leaves two visible lips when the fitted sleeve bends. Use the first
@@ -268,7 +288,7 @@ public sealed partial class TrialRig
         foreach (float cut in cuts)
         {
             var result = native.Slice(p => Vector3.Dot(p - wrist.Joint, wrist.Along) - cut + .000019f);
-            if (result != null) return (result, -1, false);
+            if (result != null && (!driving || Width(result) is >=.053f and <=.122f)) return (result, -1, false);
         }
         throw new InvalidOperationException("No closed native hand contour " + native.Mesh.name);
     }
@@ -413,7 +433,10 @@ public sealed partial class TrialRig
             var wrist = wrists[side];
             var native = nativeSurfaces[side];
             var (handCut, gloveSkin, innerGloveJoin) = handCuts[side];
-            bool clothCuff = !wrist.Bare && gloveSkin < 0 && !innerGloveJoin;
+            // Fleece has a complete rolled hem of its own. Continue the
+            // forearm up to the hem without stretching red fabric over it.
+            bool fleeceCuff = wrist.OriginalHandAsset?.Contains("/FPH_FleeceMittens_",StringComparison.OrdinalIgnoreCase)==true;
+            bool clothCuff = !wrist.Bare && gloveSkin < 0 && !innerGloveJoin && !fleeceCuff;
 
             handSamples[side] = new Dictionary<int, WristSurface.Sample>();
             var (handStart, handSection) = AppendPiece(native, handCut, side);
@@ -483,7 +506,7 @@ public sealed partial class TrialRig
             var cuffA = Vector2.zero;
             var cuffB = Vector2.zero;
             var cuffC = Vector2.zero;
-            if (coatInset && !wrist.Bare)
+            if (!wrist.Bare && (coatInset || wrist.OriginalHandAsset?.Contains("/FPH_BasicGloves_",StringComparison.OrdinalIgnoreCase)==true))
             {
                 // Where the approved coat stops short at an oblique wrist
                 // angle, the synthesized bridge is the inside of the glove.
@@ -530,7 +553,7 @@ public sealed partial class TrialRig
                 {
                     var armUV = WristSkin.Rim(arm, armCut, armRim);
                     bool nativeSkin = wrist.Bare || gloveSkin >= 0;
-                    bool sampleHand = nativeSkin || clothCuff;
+                    bool sampleHand = !fleeceCuff && (nativeSkin || clothCuff);
                     var handUV = sampleHand ? WristSkin.Rim(native, handCut, handRim,
                         clothCuff ? -1 : Math.Max(0, gloveSkin)) : armUV;
                     int skinMaterial = Math.Max(0, gloveSkin);
@@ -540,7 +563,7 @@ public sealed partial class TrialRig
                         circumference += Vector3.Distance(pRing[i], pRing[(i+1) % pRing.Length]);
                     createCharts.Add((surfaceGroup, reads => WristSkin.Make(reads, arm.Materials[0],
                         sampleHand ? native.Materials[skinMaterial] : arm.Materials[0], armUV, handUV,
-                        pLength, sampleHand ? hLength : pLength, length, circumference, nativeSkin, astrid, clothCuff ? native.Materials : null)));
+                        pLength, sampleHand ? hLength : pLength, length, circumference, nativeSkin || fleeceCuff, astrid, clothCuff ? native.Materials : null)));
                 }
                 chartArm = new int[proximal.Length + 1];
                 for (int j = 0; j <= proximal.Length; j++)

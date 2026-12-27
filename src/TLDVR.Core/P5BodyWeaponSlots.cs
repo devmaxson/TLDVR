@@ -47,6 +47,44 @@ public sealed partial class CoreMod
         return gear.m_GunItem?.m_GunType==GunType.Rifle || IsBowGear(gear) ||
             gear.name is "GEAR_Hatchet" or "GEAR_HatchetImprovised";
     }
+    private bool CanStoreAtSlot(P5WeaponSlot slot,GearItem gear) =>
+        !P5OwnsInventoryGear(slot.Gear) || slot.Gear==gear ||
+        (slot.LeftShoulder && IsBowGear(gear) && slot.Gear.m_GunItem?.m_GunType==GunType.Rifle &&
+         !IsGearOwnedByEitherVrHand(slot.Gear));
+
+    private bool AtSlot(P5WeaponSlot slot, Vector3 hand, GearItem gear){
+        if((slot.Position-hand).sqrMagnitude<=.16f*.16f)return true;
+        if(!slot.Shoulder || !_xrWorldCamera || !IsBowGear(gear) ||
+           _gripCalibrationPoses.ContainsKey(P5WeaponSlotKey(slot)))return false;
+        // Allow an over-shoulder release before the generic backpack plane.
+        var head=_xrWorldCamera.transform;
+        var forward=Vector3.ProjectOnPlane(head.forward,Vector3.up);
+        if(forward.sqrMagnitude<.001f)return false;
+        var local=Quaternion.Inverse(Quaternion.LookRotation(forward,Vector3.up))*(hand-head.position);
+        float side=slot.LeftShoulder?-local.x:local.x;
+        return side>.085f && side<.46f && local.y>-.36f && local.y<.20f && local.z<-.035f && local.z>-.52f;
+    }
+
+    // A native release may go directly to the backpack while the bow is
+    // winding down. Bind the shortcut only after native unequip succeeds.
+    private void BindReturnedBow(GearItem bow,Vector3 release)
+    {
+        if(_p5SlotFault || !bow || !IsBowGear(bow))return;
+        try{
+            if(!P5OwnsInventoryGear(bow) || GameManager.GetPlayerManagerComponent()?.m_ItemInHands==bow ||
+               !UpdateP5SlotBodyFrame())return;
+            foreach(var slot in _p5WeaponSlots){
+                if(!slot.LeftShoulder || !CanStoreAtSlot(slot,bow) || !AtSlot(slot,release,bow))continue;
+                AssignWeaponSlot(slot,bow);
+                slot.Stores++;
+                return;
+            }
+        }catch(Exception e){
+            _p5SlotFault=true;
+            LoggerInstance.Warning("Bow shortcut disabled: "+e.GetType().Name);
+        }
+    }
+
     private static int SlotClip(GearItem gear)=>gear?.m_GunItem?.NumRoundsInClip()??0;
     private void AssignWeaponSlot(P5WeaponSlot slot,GearItem gear){
         foreach(var other in _p5WeaponSlots){
@@ -82,7 +120,7 @@ public sealed partial class CoreMod
     }
     private void ClearP5WeaponSlots()
     {
-        EndP5SlotCalibrationDrag("slot-lifecycle-cleanup");_p5SlotCalibrationFrames.Clear();
+        ResetSlotHold();_p5SlotCalibrationFrames.Clear();
         ClearP5UtilitySlot();
         _p5UiFirearmHand=null;_p5UiFirearmGear=null;
         ClearP5SlotReservation();
@@ -133,6 +171,7 @@ public sealed partial class CoreMod
     }
     private void UpdateP5WeaponSlots()
     {
+        if(slotWait!=null && (!_sessionFocused || _menuWasOpen || _inspectModeActive || _titleActive))ResetSlotHold();
         if(_p5SlotFault)return;
         try{
             if(!UpdateP5SlotBodyFrame())return;
@@ -156,8 +195,8 @@ public sealed partial class CoreMod
                         if(!SlotAcceptsGear(slot,gear)||!gear.m_InPlayerInventory||
                            _p5WeaponSlots.Any(other=>other!=slot&&other.Gear==gear))continue;
                         if(slot.IdentityAssigned && P5NativeWeaponIdentity(gear)==slot.Guid){fallback=gear;break;}
-                        // Automatically assign rifles and sidearms. Other
-                        // shoulder items are stored by a physical release.
+                        // Prefer the bow on an unassigned left shoulder.
+                        if(slot.LeftShoulder && IsBowGear(gear) && !slot.IdentityAssigned){fallback=gear;break;}
                         if(fallback==null&&gear.m_GunItem)fallback=gear;
                     }
                     if(fallback!=null)AssignWeaponSlot(slot,fallback);
@@ -181,13 +220,13 @@ public sealed partial class CoreMod
                 SlotAcceptsGear(slot,_leftPhysicalGrab.NativeEquippedItem??_leftPhysicalGrab.HeldItem)?_leftPhysicalGrab:null;
             var heldGear=held?.NativeEquippedItem??held?.HeldItem;
             bool occupied=P5OwnsInventoryGear(slot.Gear)&&slot.Gear!=pm.m_ItemInHands&&!IsGearOwnedByEitherVrHand(slot.Gear);
-            bool canStore=heldGear!=null&&(!P5OwnsInventoryGear(slot.Gear)||slot.Gear==heldGear)
+            bool canStore=heldGear!=null&&CanStoreAtSlot(slot,heldGear)
                 &&!HasP5SupportingOwner(held,held.Right?_leftPhysicalGrab:_rightPhysicalGrab);
             bool canRetrieve=occupied&&(!pm.ItemCanEquipInHands(slot.Gear)||pm.m_ItemInHands==null||IsP5IndependentPortableLight(pm.m_ItemInHands));
             bool left=visible&&_leftControllerTracked&&(!HandOwnsItem(_leftPhysicalGrab)||held==_leftPhysicalGrab)
-                &&(_leftControllerAnchor.position-slot.Position).sqrMagnitude<.16f*.16f;
+                &&AtSlot(slot,_leftControllerAnchor.position,heldGear??slot.Gear);
             bool right=visible&&_rightControllerTracked&&(!HandOwnsItem(_rightPhysicalGrab)||held==_rightPhysicalGrab)
-                &&(_rightControllerAnchor.position-slot.Position).sqrMagnitude<.16f*.16f;
+                &&AtSlot(slot,_rightControllerAnchor.position,heldGear??slot.Gear);
             // In hands-only a deep reach can expose unsupported belt and
             // shoulder models directly over a waiting container. Keep the
             // slot, the item being handled and all actual retrieval paths.
@@ -246,8 +285,9 @@ public sealed partial class CoreMod
             var heldItem=hand.NativeEquippedItem??hand.HeldItem;
             var slot=_p5WeaponSlots
                 .Where(s=>heldItem==null ? P5OwnsInventoryGear(s.Gear) :
-                    SlotAcceptsGear(s,heldItem)&&(!P5OwnsInventoryGear(s.Gear)||s.Gear==heldItem))
-                .OrderBy(s=>(s.Position-anchor.position).sqrMagnitude).FirstOrDefault();
+                    SlotAcceptsGear(s,heldItem)&&CanStoreAtSlot(s,heldItem))
+                .OrderBy(s=>AtSlot(s,anchor.position,heldItem??s.Gear)?0:1)
+                .ThenBy(s=>(s.Position-anchor.position).sqrMagnitude).FirstOrDefault();
             if(slot==null)return false;
             bool modelContact=false;
             if(grip.PressedThisFrame&&!HandOwnsItem(hand)){
@@ -258,13 +298,13 @@ public sealed partial class CoreMod
                     &&TryP5FirearmSupportContact(hand,s.ModelContact,out _));
                 if(touched!=null){slot=touched;modelContact=true;}
             }
-            if(!modelContact&&(slot.Position-anchor.position).sqrMagnitude>.16f*.16f)return false;
+            if(!modelContact&&!AtSlot(slot,anchor.position,heldItem??slot.Gear))return false;
             var pm=GameManager.GetPlayerManagerComponent();
             if(pm==null||pm.GetControlMode()!=PlayerControlMode.Normal||pm.IsActionInProgress)return false;
             var owned=hand.NativeEquippedItem??hand.HeldItem;
             if(grip.ReleasedThisFrame&&SlotAcceptsGear(slot,owned)){
                 if(HasP5SupportingOwner(hand,other))return false;
-                if(P5OwnsInventoryGear(slot.Gear)&&slot.Gear!=owned)return false; // occupied: normal Drop/backpack behavior survives.
+                if(!CanStoreAtSlot(slot,owned))return false; // occupied: normal Drop/backpack behavior survives.
                 int clip=SlotClip(owned);
                 if(hand.HeldItem){
                     if(!TryStowPhysicalItemAtStorage(hand,anchor,true))return false;

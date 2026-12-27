@@ -20,7 +20,10 @@ public sealed partial class CoreMod
             if (activeMaterials.Length != nativeMaterials.Length) return false;
             for (var i = 0; i < nativeMaterials.Length; i++)
                 if (activeMaterials[i] != nativeMaterials[i]) return false;
-            if (rendered.shadowCastingMode != seen.shadowCastingMode || rendered.receiveShadows != seen.receiveShadows)
+            if ((rendered.shadowCastingMode != seen.shadowCastingMode &&
+                !(rendered.shadowCastingMode==UnityEngine.Rendering.ShadowCastingMode.On &&
+                  seen.shadowCastingMode==UnityEngine.Rendering.ShadowCastingMode.Off)) ||
+                rendered.receiveShadows != seen.receiveShadows)
                 return false;
         }
         return true;

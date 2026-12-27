@@ -18,6 +18,35 @@ public sealed partial class CoreMod
             &&!string.IsNullOrEmpty(door.m_SceneToLoad)
             &&collider.GetComponentInParent<LoadScene>()==door;
     }
+    private LoadScene cannerySource,canneryEntry;
+    private float nextDoorLookup;
+    // At the docks two active entrance boxes overlap. The old exterior
+    // target reloads the same region at a missing exit. Use the actual
+    // interior interaction, retaining its lock, fade and native save path.
+    private GameObject CanneryDoor(GameObject target){
+        try{
+            var old=target.GetComponent<LoadScene>();
+            if(!old || old.m_SceneToLoad!="CanneryRegion" || old.m_ExitPointName!="TrailerSExitPoint3" ||
+               target.scene.name!="CanneryRegion" || target.transform.parent?.name!="Tech_TEMP")return target;
+            if(old!=cannerySource || (!canneryEntry && Time.unscaledTime>=nextDoorLookup)){
+                cannerySource=old;
+                canneryEntry=null;
+                nextDoorLookup=Time.unscaledTime+2f;
+                var box=old.GetComponent<BoxCollider>();
+                if(!box || !box.enabled)return null;
+                foreach(var c in Physics.OverlapSphere(box.bounds.center,1.1f,~0,QueryTriggerInteraction.Collide)){
+                    if(!c || c.name!="TrailerTech" || !c.isTrigger || !box.bounds.Intersects(c.bounds))continue;
+                    var entry=c.GetComponent<LoadScene>();
+                    if(!entry || entry.m_SceneToLoad!="CanneryTrailerA" || entry.m_ExitPointName!="TrailerAEnterPoint")continue;
+                    canneryEntry=entry;
+                    break;
+                }
+            }
+            return canneryEntry && canneryEntry.gameObject.activeInHierarchy && canneryEntry.m_Active &&
+                   canneryEntry.CanInteract && !canneryEntry.m_TransitionOnContact ? canneryEntry.gameObject : null;
+        }catch{return target;}
+    }
+
     private sealed class TransferBalance<T>
     {
         internal T Expected;

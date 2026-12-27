@@ -1,4 +1,5 @@
 using Il2Cpp;
+using Il2CppTLD.IntBackedUnit;
 using UnityEngine;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 
@@ -29,8 +30,49 @@ public sealed partial class CoreMod
         if(!refresh)return;
         var active=_vrMenuPanels.FirstOrDefault(x=>x.Panel && x.IsOpen &&
             (x.Panel.name is "Panel_FeedFire" or "Panel_FireStart" or "Panel_CookWater" or "Panel_Cooking"))?.Panel;
-        if(active!=firePage && active)SetLayerRecursively(active,MenuCaptureLayer);
+        if(active!=firePage && active){
+            SetLayerRecursively(active,MenuCaptureLayer);
+            // The picker is attached to the hearth. The next full page needs
+            // a new world anchor even if the native UI never closed in between.
+            if((active.name is "Panel_FeedFire" or "Panel_FireStart") && _menuQuad && _xrWorldCamera){
+                var eye=_xrWorldCamera.transform;
+                // Sample once. A player looking down at embers should see
+                // the options without the screen following head movement.
+                float pitch=Mathf.Clamp(Mathf.DeltaAngle(0,eye.eulerAngles.x),0,31f);
+                var facing=Quaternion.Euler(pitch,eye.eulerAngles.y,0);
+                // Render in front of the hearth and its flame particles.
+                // Preserve angular size, including the distance preference.
+                float distance=ConfigureVrOverlay();
+                float depth=Mathf.Min(distance,.64f);
+                _menuQuad.transform.localScale*=depth/distance;
+                _menuQuad.transform.SetPositionAndRotation(
+                    eye.position+facing*Vector3.forward*depth,facing);
+                ResetMenuPointerSmoothing();
+            }
+        }
         firePage=active;
+    }
+
+    private GearItem fireTorch;
+    private bool HoldTorchAtFire(PhysicalHandGrabState hand,bool tracked,MotionButtonState grip){
+        try{
+            if(!tracked || !grip.Held || _inspectModeActive || hand.NativeReleasePending ||
+               hand.HeldItem || !hand.NativeEquippedItem || !hand.NativeEquippedItem.m_TorchItem ||
+               GameManager.GetPlayerManagerComponent()?.m_ItemInHands!=hand.NativeEquippedItem)return false;
+            bool live=FireViewActive;
+            // Keep the same latched owner while the last page closes and
+            // the menu poll still reports UI. A different page ends custody.
+            foreach(var entry in _vrMenuPanels){
+                if(!entry.IsOpen || !entry.Panel)continue;
+                if(entry.Panel.name is "Panel_FireStart" or "Panel_FeedFire")continue;
+                if(entry.Panel.name=="Panel_ActionPicker" &&
+                   (live || !InterfaceManager.GetPanel<Panel_ActionPicker>().IsEnabled()))continue;
+                fireTorch=null;
+                return false;
+            }
+            if(live)fireTorch=hand.NativeEquippedItem;
+            return fireTorch==hand.NativeEquippedItem;
+        }catch{return false;}
     }
 
     private static bool KeepFireView(){
@@ -594,18 +636,37 @@ public sealed partial class CoreMod
     private sealed class SnowCarry {
         internal GearItem vessel;
         internal GameObject view;
-        internal Vector3 last;
-        internal float next, travel;
-        internal float WaterUprightSince=-1f,WaterTiltSince=-1f;
-        internal bool WaterPourArmed;
-        internal void ResetWaterPour(){
-            WaterUprightSince=WaterTiltSince=-1f;
-            WaterPourArmed=false;
+        internal float next;
+        internal readonly WaterTrail flow=new();
+        internal SnowStroke stroke;
+        internal VesselTip tip;
+        internal float ground,radius,baseY,nextScrape,rearm;
+        internal int loads,pours;
+        internal Vector3 opening;
+        internal bool Rim(GearItem gear,out Vector3 center,out Vector3 edge)
+        {
+            var tr=gear.transform;
+            center=edge=default;
+            if(radius==0){
+                if(!TryGetActiveGearLocalVisualBounds(gear,out var bounds))return false;
+                opening=bounds.center;
+                opening.y=bounds.max.y;
+                baseY=bounds.min.y;
+                // The smaller horizontal half-width excludes the side handles.
+                radius=Mathf.Min(bounds.extents.x,bounds.extents.z);
+                if(!(radius>=.015f && radius<=.25f)){radius=0;return false;}
+            }
+            if(radius<0)return false;
+            center=tr.TransformPoint(opening);
+            var low=Vector3.ProjectOnPlane(Vector3.down,tr.up).normalized;
+            edge=center+low*radius*Mathf.Abs(tr.lossyScale.x);
+            return true;
         }
-        internal void Empty(){
+        internal void Empty(bool release=true){
             if(view){view.SetActive(false);UnityEngine.Object.Destroy(view);}
-            view=null;vessel=null;travel=0;last=default;
-            ResetWaterPour();
+            view=null;ground=0;tip=default;stroke=default;
+            if(release){vessel=null;radius=0;next=rearm=nextScrape=0;loads=pours=0;}
+            else{rearm=Time.unscaledTime+.15f;pours++;}
         }
     }
     private readonly SnowCarry[] scoops={new(),new()};
@@ -615,64 +676,130 @@ public sealed partial class CoreMod
         pot.m_WaterCapacity>Il2CppTLD.IntBackedUnit.ItemLiquidVolume.Zero &&
         !(pot.m_LitersWaterBeingBoiled>Il2CppTLD.IntBackedUnit.ItemLiquidVolume.Zero) &&
         !(pot.m_LitersSnowBeingMelted>Il2CppTLD.IntBackedUnit.ItemLiquidVolume.Zero);
+    // Collect the water through the game's own cooking transaction before
+    // normal pickup can merge the empty container into an inventory stack.
+    private bool CollectWaterForStorage(GearItem gear)
+    {
+        var pot = gear.m_CookingPotItem;
+        if (!pot || pot.m_GearItemBeingCooked || pot.IsDummyPot()
+            || pot.m_LitersWaterBeingBoiled <= ItemLiquidVolume.Zero) return true;
+        var state = pot.GetCookingState();
+        if (pot == mouthWaterPot || mouthVessel == gear || pot.IsAttachedToGearPlacePoint()
+            || pot.GetFireBeingUsed() || pot.m_LitersSnowBeingMelted > ItemLiquidVolume.Zero
+            || state == CookingPotItem.CookingState.Ruined)
+            return false;
+        var inventory = GameManager.GetInventoryComponent();
+        if (!inventory) return false;
+        ItemLiquidVolume Water() =>
+            (inventory.GetPotableWaterSupply()?.m_WaterSupply?.m_VolumeInLiters ?? ItemLiquidVolume.Zero)
+            + (inventory.GetNonPotableWaterSupply()?.m_WaterSupply?.m_VolumeInLiters ?? ItemLiquidVolume.Zero);
+        var before = Water();
+        var amount = pot.m_LitersWaterBeingBoiled;
+        try { pot.PickUpCookedItem(); }
+        finally
+        {
+            // Even on an interrupted pickup, return only the uncredited portion.
+            var credit = P5TransferredWater(before, Water(), amount);
+            if (pot && !gear.m_InPlayerInventory)
+            {
+                pot.m_LitersWaterBeingBoiled = amount - credit;
+                if (credit < amount)
+                {
+                    pot.SetCookingState(state);
+                    pot.SetUpGrubMesh();
+                    pot.UpdateVisuals();
+                }
+            }
+            LoggerInstance.Msg($"VR water stow {amount.ToQuantity(1f):F3}L credited={credit.ToQuantity(1f):F3}L");
+        }
+        return !pot || pot.m_LitersWaterBeingBoiled <= ItemLiquidVolume.Zero;
+    }
+
     private void SnowMotion(PhysicalHandGrabState hand,SnowCarry scoop){
         var gear=hand.HeldItem;
-        if(scoop.vessel!=gear || !gear){
-            if(scoop.view || scoop.vessel || scoop.travel>0)scoop.Empty();
+        if(!gear || scoop.vessel!=gear){
+            if(scoop.view || scoop.vessel!=null || gear)scoop.Empty();
             scoop.vessel=gear;
         }
-        if(!gear || Time.unscaledTime<scoop.next)return;
-        scoop.next=Time.unscaledTime+.045f;
+        float now=Time.unscaledTime;
+        if(!gear || now<scoop.next || now<scoop.rearm)return;
+        scoop.next=now+.045f;
         var pot=gear.m_CookingPotItem;
         if(!pot)return;
-        if(scoop.view){
-            if(gear.transform.up.y<.14f){
-                scoop.Empty();
+        var head=_xrWorldCamera?.transform;
+        var grip=hand.Right?_rightControllerAnchor:_leftControllerAnchor;
+        if(!head || !grip || !(hand.Right?_rightControllerTracked:_leftControllerTracked) ||
+           !SharedTrackedGameplay() || hand.BackpackZoneActive || HasEncounterControl ||
+           pot==mouthWaterPot || mouthVessel==gear || pot.IsAttachedToGearPlacePoint() || pot.GetFireBeingUsed()){
+            scoop.stroke=default;scoop.tip=default;
+            return;
+        }
+        var p=gear.transform.position;
+        var handOffset=grip.position-head.position;
+        float up=gear.transform.up.y;
+        bool filled=pot.GetCookingState()==CookingPotItem.CookingState.Ready &&
+            pot.m_LitersWaterBeingBoiled>ItemLiquidVolume.Zero;
+        if(scoop.view || filled){
+            scoop.stroke=default;
+            if(scoop.view && !CanScoop(pot)){scoop.Empty();return;}
+            // The backpack is head-relative. Also protect the rear of the
+            // tracked torso while looking over a shoulder. Read the cached
+            // heading without ticking body movement from the vessel update.
+            var forward=Vector3.ProjectOnPlane(head.forward,Vector3.up);
+            if(forward.sqrMagnitude<.001f)forward=Vector3.ProjectOnPlane(head.up,Vector3.up);
+            forward.Normalize();
+            var torso=forward;
+            if(trialHeadingFrame>=Time.frameCount-1 && trialHeadingSpace==_p5AppSpaceGeneration &&
+               _p0LateWorldBaseFrame>=Time.frameCount-1)
+                torso=_p0LateWorldBaseRotation*Quaternion.Euler(0,trialTorsoYaw,0)*Vector3.forward;
+            bool clear=forward.sqrMagnitude>.9f &&
+                VesselTip.ClearOfBack(Vector3.Dot(handOffset,forward),Vector3.Dot(handOffset,torso)) &&
+                (!TryGetP5MouthPosition(out var mouth) || (mouth-p).sqrMagnitude>.28f*.28f);
+            if(!scoop.tip.Advance(clear,new System.Numerics.Vector3(handOffset.x,handOffset.y,handOffset.z),up,now))return;
+            bool snowPour=scoop.view!=null;
+            if(snowPour){
+                scoop.Empty(false);
                 try{GameAudioManager.PlaySound(3103465456u,gear.gameObject);}catch{}
-            }else if(!CanScoop(pot))scoop.Empty();
+            }else{
+                LoggerInstance.Msg($"VR vessel pour {gear.name} volume={pot.m_LitersWaterBeingBoiled.ToQuantity(1f):F3}L");
+                pot.m_LitersWaterBeingBoiled=ItemLiquidVolume.Zero;
+                pot.SetUpGrubMesh();pot.UpdateVisuals();
+                try{GameAudioManager.PlaySound(3031581790u,gear.gameObject);}catch{}
+            }
+            // Only confirmed pours reach this point. Stowing and drinking never emit.
+            scoop.flow.powder=snowPour;
+            try{
+                if(scoop.Rim(gear,out var center,out var edge))
+                    scoop.flow.Begin(center+(edge-center)*.91f,gear.transform.up);
+            }catch(System.Exception e){LoggerInstance.Warning($"Vessel trail start {e.GetType().Name}");scoop.flow.Clear();}
+            PulseControllerHaptics(hand.Right,.20f,.03f);
             return;
         }
-        if(pot!=mouthWaterPot && mouthVessel!=gear && !pot.IsAttachedToGearPlacePoint() &&
-           !pot.GetFireBeingUsed() && pot.GetCookingState()==CookingPotItem.CookingState.Ready &&
-           pot.m_LitersWaterBeingBoiled>Il2CppTLD.IntBackedUnit.ItemLiquidVolume.Zero){
-            // Grabbing a pot can briefly change its authored grip rotation.
-            // Admit a pour only after a stable upright hold followed by
-            // sustained deliberate inversion, outside the mouth gesture.
-            float now=Time.unscaledTime;
-            float vertical=gear.transform.up.y;
-            if(vertical>.35f){
-                if(scoop.WaterUprightSince<0f)scoop.WaterUprightSince=now;
-                if(now-scoop.WaterUprightSince>.25f)scoop.WaterPourArmed=true;
-            }else scoop.WaterUprightSince=-1f;
-            bool outsideMouth=!TryGetP5MouthPosition(out var mouth) ||
-                (mouth-gear.transform.position).sqrMagnitude>.24f*.24f;
-            if(scoop.WaterPourArmed && vertical<-.35f && outsideMouth){
-                if(scoop.WaterTiltSince<0f)scoop.WaterTiltSince=now;
-                if(now-scoop.WaterTiltSince>.28f){
-                    LoggerInstance.Msg($"VR vessel pour {gear.name} volume={pot.m_LitersWaterBeingBoiled.ToQuantity(1f):F3}L");
-                    pot.m_LitersWaterBeingBoiled=Il2CppTLD.IntBackedUnit.ItemLiquidVolume.Zero;
-                    pot.SetUpGrubMesh();pot.UpdateVisuals();
-                    try{GameAudioManager.PlaySound(3031581790u,gear.gameObject);}catch{} // installed Play_PutInPotWater
-                    scoop.ResetWaterPour();
-                }
-            }else scoop.WaterTiltSince=-1f;
-            return;
+        scoop.tip=default;
+        if(!CanScoop(pot)){scoop.stroke=default;return;}
+        if(!scoop.Rim(gear,out var rim,out var lip)){scoop.stroke=default;return;}
+        var axis=gear.transform.up;
+        bool snow=false;
+        float upperLip=float.PositiveInfinity;
+        if(up>=-.76f &&
+            Physics.Raycast(lip+Vector3.up*.36f,Vector3.down,out var hit,.41f,P5DecalMask,QueryTriggerInteraction.Ignore) &&
+            hit.normal.y>=.55f && Utils.GetMaterialTagForObjectAtPosition(hit.collider.gameObject,hit.point)=="Snow"){
+            snow=true;
+            scoop.ground=hit.point.y;
+            float radius=scoop.radius*Mathf.Abs(gear.transform.lossyScale.x);
+            upperLip=Vector3.Dot(rim-hit.point,hit.normal)+radius*Vector3.ProjectOnPlane(hit.normal,axis).magnitude;
         }
-        scoop.ResetWaterPour();
-        if(!CanScoop(pot))return;
-        Vector3 p=gear.transform.position;
-        if(!Physics.Raycast(p+Vector3.up*.13f,Vector3.down,out var hit,.19f,P5DecalMask,QueryTriggerInteraction.Ignore) ||
-           hit.normal.y<.58f || Utils.GetMaterialTagForObjectAtPosition(hit.collider.gameObject,hit.point)!="Snow"){
-            scoop.travel=0;return;
+        bool collected=scoop.stroke.Advance(snow,new System.Numerics.Vector3(rim.x,0,rim.z),
+            new System.Numerics.Vector3(handOffset.x,0,handOffset.z),lip.y-scoop.ground,up,now,
+            new System.Numerics.Vector3(axis.x,0,axis.z),upperLip);
+        if(scoop.stroke.PlayScrape && now>=scoop.nextScrape){
+            scoop.nextScrape=now+.65f;
+            try{GameAudioManager.PlaySound(3103465456u,gear.gameObject);}catch{} // PLAY_PUTINPOTSNOW
         }
-        if(scoop.travel==0){scoop.last=p;scoop.travel=.001f;return;}
-        var along=Vector3.ProjectOnPlane(p-scoop.last,hit.normal).magnitude;
-        scoop.last=p;
-        if(along>.18f){scoop.travel=0;return;}
-        if(along>.003f)scoop.travel+=along;
-        if(scoop.travel<.085f || gear.transform.up.y<.14f)return;
+        if(!collected)return;
         if(pot.m_MeltSnowMaterialsList==null || pot.m_MeltSnowMaterialsList.Length==0)return;
         // A held preview adds no liquid, inventory item or time. TLD owns melting on placement.
+        scoop.loads++;
         var node=scoop.view=new GameObject("Held snow");
         node.layer=pot.m_GrubMeshFilter.gameObject.layer;
         var source=pot.m_GrubMeshFilter.transform;
@@ -682,14 +809,88 @@ public sealed partial class CoreMod
         node.transform.localScale=source.localScale;
         node.AddComponent<MeshFilter>().sharedMesh=pot.m_SnowMesh;
         node.AddComponent<MeshRenderer>().sharedMaterials=pot.m_MeltSnowMaterialsList;
-        try{GameAudioManager.PlaySound(3103465456u,gear.gameObject);}catch{} // Installed PLAY_PUTINPOTSNOW.
         PulseControllerHaptics(hand.Right,.26f,.03f);
     }
     private void HeldSnow(){
         SnowMotion(_leftPhysicalGrab,scoops[0]);
         SnowMotion(_rightPhysicalGrab,scoops[1]);
+        foreach(var scoop in scoops)if(scoop.flow.active){
+            try{scoop.flow.Draw();}catch(System.Exception e){LoggerInstance.Warning($"Vessel stream {e.GetType().Name}");scoop.flow.Clear();}
+        }
     }
-    private void ClearSnow(){foreach(var scoop in scoops)scoop.Empty();}
+    private void ClearSnow(){foreach(var scoop in scoops){scoop.Empty();scoop.flow.Clear();}}
+
+    // A short sequence of water streaks. No physics objects or persistent update loop.
+    private sealed class WaterTrail
+    {
+        private GameObject root;
+        private Material material;
+        private readonly LineRenderer[] drops=new LineRenderer[16];
+        private Vector3 origin,velocity,side;
+        private float start,floor;
+        internal bool active;
+
+        internal bool powder;
+        internal int visible;
+        internal void Begin(Vector3 point,Vector3 direction)
+        {
+            Clear();
+            var snow=powder;
+            visible=0;
+            var shader=Shader.Find("UI/Default") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Transparent");
+            if(!shader)return;
+            origin=point;
+            velocity=direction*.52f;
+            side=Vector3.Cross(direction,Vector3.up).normalized;
+            if(side.sqrMagnitude<.01f)side=Vector3.right;
+            floor=Physics.Raycast(origin,Vector3.down,out var hit,2f,P5DecalMask,QueryTriggerInteraction.Ignore)
+                ? hit.point.y+.005f : origin.y-2f;
+            start=Time.unscaledTime;
+            root=new GameObject(snow?"Snow":"Water");
+            material=new Material(shader){mainTexture=Texture2D.whiteTexture,color=snow ? new Color(.92f,.97f,1f,1f) : new Color(.65f,.91f,1f,.8f)};
+            for(int i=0;i<drops.Length;i++){
+                var node=new GameObject("Drop"){layer=MotionHandsLayer};
+                node.transform.SetParent(root.transform,false);
+                var line=drops[i]=node.AddComponent<LineRenderer>();
+                line.enabled=false;
+                line.sharedMaterial=material;
+                line.useWorldSpace=true;
+                line.positionCount=2;
+                line.startWidth=snow ? .014f+.005f*(i%4) : i%3==0?.006f:.012f;
+                line.endWidth=line.startWidth*.55f;
+                line.startColor=line.endColor=snow && i%3==0 ? new Color(.62f,.78f,.88f) : Color.white;
+            }
+            active=true;
+        }
+
+        internal void Draw()
+        {
+            float age=Time.unscaledTime-start;
+            if(!root || age<0 || age>(powder?1.38f:1.04f)){Clear();return;}
+            for(int i=0;i<drops.Length;i++){
+                float t=age-i*(powder?.049f:.027f);
+                var line=drops[i];
+                float tail=Mathf.Max(0,t-(powder?.009f:i%3==0?.014f:.039f));
+                var speed=velocity+side*((i%3-1)*(powder?.22f:.067f));
+                var a=origin+speed*tail+Vector3.down*(4.905f*tail*tail);
+                line.enabled=t>0 && a.y>floor;
+                if(!line.enabled)continue;
+                var b=origin+speed*t+Vector3.down*(4.905f*t*t);
+                if(b.y<floor)b=Vector3.Lerp(a,b,(a.y-floor)/(a.y-b.y));
+                line.SetPosition(0,a);
+                line.SetPosition(1,b);visible++;
+            }
+        }
+
+        internal void Clear()
+        {
+            active=false;
+            if(root)UnityEngine.Object.Destroy(root);
+            if(material)UnityEngine.Object.Destroy(material);
+            root=null;material=null;
+            System.Array.Clear(drops,0,drops.Length);
+        }
+    }
     private bool FireRelease(PhysicalHandGrabState hand){
         var gear=hand.HeldItem;
         if(!gear || (!gear.m_FuelSourceItem && !gear.m_CookingPotItem && !gear.m_Cookable) || gear.m_InPlayerInventory || gear.m_CantDropItem || hand.DirectToolActive || gear.IsLitLightsource())return false;

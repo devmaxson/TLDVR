@@ -32,10 +32,27 @@ internal sealed class VrPreferences
     internal static readonly int[][] Steps = {
         new[]{0,1}, new[]{50,75,100,125,150}, new[]{0,25,50,75,100},
         new[]{85,100,115,125}, new[]{140,160,180,200}, new[]{70,100,135},
-        new[]{0,1,2},new[]{0,1,2},new[]{30,45,60,90},new[]{180,240,300,360},new[]{0,1}
+        new[]{0,1,2},new[]{0,1,2},new[]{30,45,60,90},new[]{180,240,300,360},new[]{0,1},new[]{0,1},new[]{0,10,15,20,25,30,35,40,45,50},new[]{0,25,50,75,100},
+        new[]{0,1},new[]{0,1},new[]{0,2,4,7,10,15},new[]{0,1},new[]{0,1}
     };
-    static readonly string[] Names={"body","turn","haptics","panel","distanceCm","beam","room","rotation","angle","stepSpeed","heading"};
-    static readonly int[] Defaults={0,100,100,100,160,100,0,0,45,240,0};
+    static readonly string[] Names={"body","turn","haptics","panel","distanceCm","beam","room","rotation","angle","stepSpeed","heading","dot","deadzone","smoothing","menuStick","radialStick","reachCm","tapActions","stamina"};
+    static readonly int[] Defaults={0,100,100,100,160,100,0,0,45,240,0,1,0,50,0,0,0,0,0};
+    internal float Deadzone(float standard)=>values[12]==0?standard:values[12]/100f;
+    internal float StickMagnitude(float length,float standard)
+    {
+        float zone=Deadzone(standard);
+        return !float.IsFinite(length)||length<=zone ? 0f : (MathF.Min(length,1f)-zone)/(1f-zone);
+    }
+    internal bool MenuAssist=>values[14]!=0 && !ViewOnly;
+    internal bool RadialStick=>values[15]!=0 && !ViewOnly;
+    internal float ReachExtra=>ViewOnly?0f:values[16]*.01f;
+    internal bool TapActions=>values[17]!=0 && !ViewOnly;
+    internal bool HandStamina=>values[18]!=0 && !ViewOnly;
+    // The usual dead zone stays in force. Only discrete menu navigation
+    // reaches full strength sooner. Do not apply to movement or scroll.
+    internal float MenuGain(float magnitude) => !MenuAssist || !float.IsFinite(magnitude) || magnitude<=0f
+        ? 1f : MathF.Min(1f/.65f,1f/magnitude);
+    internal bool ShowInteractionDot=>values[11]!=0;
     readonly int[] values;
     internal VrPreferences():this(Defaults){}
     private VrPreferences(int[] seed){values=(int[])seed.Clone();}
@@ -62,14 +79,17 @@ internal sealed class VrPreferences
         if(Steps[row].Length!=2)throw new ArgumentOutOfRangeException(nameof(row));
         values[row]=on?1:0;
     }
-    internal string Encode()=> "TLDVR-OPTIONS 4\n"+(Seated?"1":"0")+" "+StandingMm+" "+SeatedMm+" "+(ViewOnly?"1":"0")+"\n"+string.Join("\n",Names.Select((name,i)=>name+"="+values[i].ToString(System.Globalization.CultureInfo.InvariantCulture)))+"\n";
+    internal string Encode()=> "TLDVR-OPTIONS 6\n"+(Seated?"1":"0")+" "+StandingMm+" "+SeatedMm+" "+(ViewOnly?"1":"0")+"\n"+string.Join("\n",Names.Select((name,i)=>name+"="+values[i].ToString(System.Globalization.CultureInfo.InvariantCulture)))+"\n";
     internal static VrPreferences Parse(string text)
     {
         var lines=text.Replace("\r","").TrimEnd('\n').Split('\n');
         var p=new VrPreferences();
-        bool current=lines[0]=="TLDVR-OPTIONS 4";
+        bool latest=lines[0]=="TLDVR-OPTIONS 6";
+        bool extended=latest || lines[0]=="TLDVR-OPTIONS 5";
+        bool current=extended || lines[0]=="TLDVR-OPTIONS 4";
+        int count=latest?Names.Length:extended?14:current?11:10;
         if(current || lines[0]=="TLDVR-OPTIONS 3"){
-            if(lines.Length!=(current?Names.Length:Names.Length-1)+2)throw new InvalidDataException("options length");
+            if(lines.Length!=count+2)throw new InvalidDataException("options length");
             var height=lines[1].Split(' ');
             if(height.Length!=(current?4:3)||height[0] is not ("0" or "1")|| (current && height[3] is not ("0" or "1")) ||
               !int.TryParse(height[1],out p.StandingMm)||!int.TryParse(height[2],out p.SeatedMm)||
@@ -80,7 +100,7 @@ internal sealed class VrPreferences
             lines=lines.Skip(1).ToArray();lines[0]="TLDVR-OPTIONS 2";
         }
         bool legacy=lines[0]=="TLDVR-OPTIONS 1";
-        var keys=legacy?new[]{"body","turn","haptics","panel","distanceCm","beam","cave","glow","ambience"}:current?Names:Names.Take(Names.Length-1).ToArray();
+        var keys=legacy?new[]{"body","turn","haptics","panel","distanceCm","beam","cave","glow","ambience"}:Names.Take(count).ToArray();
         if(lines.Length!=keys.Length+1 || (!legacy && lines[0]!="TLDVR-OPTIONS 2"))throw new InvalidDataException("options version or length");
         int mask=0;
         for(int i=1;i<lines.Length;i++){
@@ -109,18 +129,20 @@ internal sealed class VrPreferences
         finally { if(File.Exists(temp))File.Delete(temp); }
     }
 
-    internal bool IsSlider(int k)=>k is 1 or 2 or 3 or 4 or 5;
+    internal bool IsSlider(int k)=>k is 1 or 2 or 3 or 4 or 5 or 13 or 16;
     internal void Slide(int k,float fraction){
         if(!IsSlider(k) || !float.IsFinite(fraction))return;
         var s=Steps[k];
         values[k]=s[(int)MathF.Round(Math.Clamp(fraction,0,1)*(s.Length-1))];
     }
-    internal int[] Rows()=>ViewOnly ? new[]{3,4,6,10} : values[7] switch{
+    internal int[] Rows(bool more=false)=>more ? (ViewOnly?new[]{11}:new[]{12,14,15,13,11,16,17,18}) : ViewOnly ? new[]{3,4,6,10} : values[7] switch{
         1=>new[]{0,7,8,2,3,4,5,6},
         2=>new[]{0,7,8,9,2,3,4,5,6},
         _=>new[]{0,7,1,2,3,4,5,6}
     };
     internal const int First=165, Pitch=53, Center=627, Span=226;
+    internal const int FooterY=673, FooterHeight=61;
+    internal static int FooterWidth(int width)=>width+20;
     internal static int Hit(float x,float y,int[] rows)
     {
         if(x<0 || x>1280 || y<0 || y>720)return 0;
@@ -129,10 +151,16 @@ internal sealed class VrPreferences
             if(y>=449 && y<510)return 6;
             if(y>=520 && y<580)return 7;
         }
-        if(y>=651 && y<=694){
-            if(x>=60 && x<=252)return 2;
-            if(x>=947 && x<=1105)return 3;
-            if(x>=1118 && x<=1250)return 4;
+        // Match the visible edges, including the border of each button.
+        if(MathF.Abs(y-FooterY)<=FooterHeight*.5f){
+            if(MathF.Abs(x-156)<=FooterWidth(204)*.5f)return 2;
+            // Adjacent decorative borders overlap. Split that strip at its midpoint.
+            if(x<1113 && MathF.Abs(x-1026)<=FooterWidth(162)*.5f)return 3;
+            if(MathF.Abs(x-1185)<=FooterWidth(132)*.5f)return 4;
+        }
+        if(MathF.Abs(y-80)<=30.5f){
+            if(MathF.Abs(x-716)<=32)return 8;
+            if(MathF.Abs(x-564)<=32)return 9;
         }
         if(y>=47 && y<=109 && x>=81 && x<=250)return 4;
         int i=(int)MathF.Floor((y-First+Pitch*.5f)/Pitch);

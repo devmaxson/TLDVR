@@ -53,7 +53,7 @@ public sealed partial class CoreMod
         // same key operates VR calibration. Explicit screenshots are rerouted.
         var core=Instance;
         if(core==null)return false;
-        if(core._calibrationHand!=null||core._p5WristCalibrationActive||Input.GetKey(KeyCode.F8))return false;
+        if(core._calibrationHand!=null||core._p5WristCalibrationActive)return false;
         if(_p5CaptureScreenshot==null||_p5PendingCaptures>=2)return false;
         _p5PendingCaptures++;
         MelonLoader.MelonCoroutines.Start(P5CaptureAtEndOfFrame());

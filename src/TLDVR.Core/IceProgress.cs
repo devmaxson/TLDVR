@@ -703,9 +703,8 @@ public sealed partial class CoreMod
         return y-step;
     }
     private Texture2D cancelDisc;
-    // The active OpenXR binding for cancelling these actions is right B.
-    // The negative letter is transparent, including against snow or a dark bench.
-    private Texture2D AddActionKey(P5HudText line,bool a,float scale=1f){
+    // The same cut-out face buttons are used on the HUD and in both options menus.
+    private static Texture2D ActionDisc(string key){
         const int size=80;
         var pixels=new Color[size*size];
         for(int y=0;y<size;y++)for(int x=0;x<size;x++){
@@ -716,7 +715,12 @@ public sealed partial class CoreMod
             float horizontal=Mathf.Max(Mathf.Abs(u+.09f)-.143f,Mathf.Min(Mathf.Abs(v)-.079f,Mathf.Abs(Mathf.Abs(v)-.498f)-.084f));
             float round=Mathf.Max(.04f-u,Mathf.Abs(lobe-.238f)-.088f);
             float hole=Mathf.Min(bar,Mathf.Min(horizontal,round));
-            if(a){
+            if(key=="X"){
+                hole=Mathf.Max(Mathf.Abs(v)-.57f,Mathf.Abs(Mathf.Abs(u)-Mathf.Abs(v)*.65f)-.104f);
+            }else if(key=="Y"){
+                float fork=Mathf.Abs(Mathf.Abs(u)-Mathf.Max(0f,v+.035f)*.65f);
+                hole=Mathf.Max(Mathf.Abs(v)-.57f,fork-(v<-.035f?.09f:.103f));
+            }else if(key=="A"){
                 float stem=Mathf.Abs(Mathf.Abs(u)-(.245f-.33f*v))-.092f;
                 hole=Mathf.Max(Mathf.Abs(v)-.57f,Mathf.Min(stem,Mathf.Max(Mathf.Abs(u)-.246f,Mathf.Abs(v+.133f)-.082f)));
             }
@@ -725,6 +729,10 @@ public sealed partial class CoreMod
         }
         var disc=new Texture2D(size,size,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp,hideFlags=HideFlags.DontSave};
         disc.SetPixels(pixels);disc.Apply(false,true);
+        return disc;
+    }
+    private Texture2D AddActionKey(P5HudText line,bool a,float scale=1f){
+        var disc=ActionDisc(a?"A":"B");
         var go=new GameObject(a?"Right A":"Right B"){layer=line.Root.layer,hideFlags=HideFlags.HideAndDontSave};
         go.transform.SetParent(line.Root.transform,false);
         var icon=go.AddComponent(Il2CppType.Of<UITexture>()).TryCast<UITexture>();

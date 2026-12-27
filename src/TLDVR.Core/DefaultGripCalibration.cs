@@ -8,7 +8,7 @@ public sealed partial class CoreMod
     // The F8 store still contains only player edits and uses full corrections.
     private static readonly Dictionary<string, GripCalibrationPose> DefaultGripCorrections = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["bow:left"] = Correction(new(-.01f, .051140342f, .058968477f), new(0f, 0f, -4f), closure: .125f),
+        ["bow:left"] = Correction(new(-.00833f, .06253f, .05301f), new(-5f, 0f, -7f), closure: .125f),
         ["bow:right"] = Correction(new(.00014367729f, .05114034f, .06033548f), new(3.5472732f, 0f, -4.23322f), closure: .125f),
         ["flare:left"] = Correction(new(.005f, 0f, -.055f), new(0f, 0f, -4f)),
         ["flare:right"] = Correction(new(.014056357f, 0f, .00980794f), new(0f, 0f, -2f)),

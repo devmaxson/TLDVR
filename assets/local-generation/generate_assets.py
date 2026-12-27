@@ -84,7 +84,7 @@ def generate(game,blender,work,out):
     stage('Applying native hand skin detail','skin-detail',lambda dst:skin_detail(body,base,gear,skin_sources,read('skin-detail-recipe.json'),dst))
     print('TLDVR-ASSETS Verifying the complete generated resource archive',flush=True)
     index=assemble(result,out)
-    proof={'schema':1,'version':'0.9.1','resources':len(index),'archiveSha256':file_hash(out),'nativeGameSha256':file_hash(game/'GameAssembly.dll')}
+    proof={'schema':1,'version':'0.9.2','resources':len(index),'archiveSha256':file_hash(out),'nativeGameSha256':file_hash(game/'GameAssembly.dll')}
     (work/'generation-proof.json').write_text(json.dumps(proof,indent=2)+'\n','utf8')
     print('TLDVR-ASSETS Complete '+proof['archiveSha256'],flush=True)
     return proof

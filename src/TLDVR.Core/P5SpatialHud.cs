@@ -660,7 +660,8 @@ if(localReveal!=null)_harmony.Patch(localReveal,postfix:new HarmonyMethod(typeof
                     if(useDuration && a.spriteName=="progressbar_horizontal2")FitHandTrack(b,a,false);
                 }
                 var label=source.TryCast<UILabel>();var copy=target.TryCast<UILabel>();if(label!=null&&copy!=null){
-                    copy.text=label.text;
+                    copy.text=arrows && arrowHudWidget && label==arrowHudWidget && int.TryParse(label.text,out _)
+                        ? arrowHudText : label.text;
                     // Bench action text is much smaller than the original
                     // wheel. Enlarge only the mirrored label at refresh.
                     if(piece==iceProgress){
@@ -686,6 +687,99 @@ if(localReveal!=null)_harmony.Patch(localReveal,postfix:new HarmonyMethod(typeof
         if(!piece.Root.activeSelf)piece.Root.SetActive(true);
 
     }
+    // The stamina dial is circular. Leave a full radius above the hand
+    // readout line, plus room for the ammunition strip when present.
+    private static Vector3 DialPosition(Vector3 position,Quaternion facing,Transform head,bool aboveAmmo)
+    {
+        float rise=HandGaugeWidth*.5f+(aboveAmmo ? .024f : .010f);
+        float forward=Mathf.Clamp((position-head.position).magnitude-.23f,0f,.055f);
+        return position+facing*new Vector3(0f,rise,-forward);
+    }
+
+    // A physical draw does not enter the flatscreen Aim animation.
+    // Read the engine's value when active. Otherwise display a local estimate
+    // using the equipped item's rate. Never write to stamina or accuracy.
+    private int arrowHudSource,arrowHudOwner;
+    private float arrowHudNext;
+    private string arrowHudText;
+    private UILabel arrowHudWidget;
+    private void ReadQuiver(PhysicalHandGrabState primary, EquipItemPopup popup)
+    {
+        arrowHudWidget=null;
+        if(!popup || !popup.m_LabelAmmoReserve || !primary.NativeEquippedItem?.m_BowItem)return;
+        try{
+            var bow=primary.NativeEquippedItem.m_BowItem;
+            int id=bow.GetInstanceID(),owner=SafeInstanceId(_physicalBow.ArrowGear);
+            if(arrowHudSource!=id || arrowHudOwner!=owner || Time.unscaledTime>=arrowHudNext){
+                arrowHudNext=Time.unscaledTime+.20f;arrowHudSource=id;arrowHudOwner=owner;
+                var type=bow.SelectedArrow;
+                arrowHudText=type?bow.GetNumArrowsInInventory(type).ToString():null;
+            }
+            if(arrowHudText!=null)arrowHudWidget=popup.m_LabelAmmoReserve;
+        }catch{arrowHudText=null;arrowHudWidget=null;}
+    }
+    private float aimReserve=1f,aimSampleTime;
+    private int aimSource;
+    private float PhysicalReserve(GearItem gear, bool drawing)
+    {
+        var bow=gear.m_BowItem;
+        var gun=gear.m_GunItem;
+        float max=bow?bow.GetCurrentStaminaPercent():gun.GetCurrentStaminaPercent();
+        max=Mathf.Clamp01(max);
+        float now=Time.time;
+        int id=gear.GetInstanceID();
+        float dt=now-aimSampleTime;
+        aimSampleTime=now;
+        if(aimSource!=id || dt<0 || dt>.5f){aimSource=id;aimReserve=max;dt=0;}
+        var player=GameManager.GetPlayerManagerComponent();
+        if(player && player.IsStaminaAiming())
+            aimReserve=max;
+        else{
+            float down=bow?bow.m_SwayIncreasePerSecond:gun.m_SwayIncreasePerSecond;
+            float up=bow?bow.m_SwayDecreasePerSecond:gun.m_SwayDecreasePerSecond;
+            aimReserve=Mathf.Clamp(aimReserve+(drawing?-down:up)*dt,0f,max);
+        }
+        return aimReserve;
+    }
+    private void PaintDrawReserve(Panel_HUD native,float reserve)
+    {
+        var piece=_p5NativeAimPiece;
+        if(piece?.Root==null || !piece.Root.activeSelf)return;
+        for(int i=0;i<piece.SourceWidgets.Length;i++){
+            var orig=piece.SourceWidgets[i];
+            var dest=piece.Widgets[i];
+            if(!orig || !dest)continue;
+            bool fill=orig==native.m_Sprite_AimingStaminaBar;
+            bool show=fill || orig==native.m_AimingStaminaBar ||
+                orig==native.m_Sprite_AimingStaminaBarBackground || orig==native.m_Sprite_AimingStaminaBarCenter;
+            if(!show){dest.enabled=false;continue;}
+            if(!dest.gameObject.activeSelf)dest.gameObject.SetActive(true);
+            if(!dest.enabled)dest.enabled=true;
+            if(dest.alpha!=1f)dest.alpha=1f;
+            if(fill && dest.TryCast<UISprite>() is { } ring)ring.fillAmount=reserve;
+        }
+    }
+
+    private static bool GaugeVisible(UIWidget bar) =>
+        bar && bar.enabled && bar.gameObject.activeInHierarchy && bar.alpha>.001f;
+
+    private void PositionSprint(P5NativeHudPiece piece,Panel_HUD native,Transform head,bool gameplay,bool rightBusy)
+    {
+        bool right=_rightControllerTracked;
+        var anchor=right?_rightControllerAnchor:_leftControllerAnchor;
+        bool show=vrPrefs.HandStamina && gameplay && _sessionFocused && !HandRadialOwnsOverlay
+            && anchor && (right?_rightControllerTracked:_leftControllerTracked) && GaugeVisible(native.m_SprintBar);
+        if(!show){
+            PositionP5NativePiece(piece,Vector3.zero,Quaternion.identity,HandGaugeWidth,false);
+            return;
+        }
+        var position=HandReadout(head,anchor,right);
+        var facing=Quaternion.LookRotation(position-head.position,Vector3.up);
+        piece.DisplayPanel.alpha=1f;
+        if(right && rightBusy)position+=facing*Vector3.right*(HandGaugeWidth+.02f);
+        PositionP5NativePiece(piece,DialPosition(position,facing,head,false),facing,HandGaugeWidth,true);
+    }
+
     private void BindP5NativeHudPieces(Panel_HUD native)
     {
         // Source rendering is leased at a genuine nearest-ancestor panel.
@@ -794,6 +888,7 @@ if(localReveal!=null)_harmony.Patch(localReveal,postfix:new HarmonyMethod(typeof
             var left=_motionHandVisuals.FirstOrDefault(v=>!v.Right&&v.HandObject?.activeInHierarchy==true);
             bool wristGeometry=BindP5WristHudGeometry(left)&&_p5NativeWristPieces.Count>0;
             bool wristVisible=false;
+            P5NativeHudPiece sprintPiece=null;
             bool wristCalibration=_p5WristCalibrationActive&&!_menuWasOpen&&!_inspectModeActive&&!IsGameObjectActive(_menuQuad);
             var shelter=native.m_Sprite_Sheltered;
             bool windOn=_wristShelter!=null && shelter && shelter.enabled && shelter.gameObject.activeInHierarchy && shelter.alpha>.001f;
@@ -811,6 +906,7 @@ if(localReveal!=null)_harmony.Patch(localReveal,postfix:new HarmonyMethod(typeof
                 wristVisible=_wristOpacity>.001f;
                 _p5NativeWristAnchor.transform.SetPositionAndRotation(position,rotation);
                 foreach(var p in _p5NativeWristPieces){
+                    if(p.Name=="Sprint" && vrPrefs.HandStamina){sprintPiece=p;continue;}
                     float width=p.Name=="Sprint"?.075f:p.Name=="Condition"?WristStatusLayout.HealthBox:WristStatusLayout.CircleBox;
                     if(p.DisplayPanel.alpha!=_wristOpacity)p.DisplayPanel.alpha=_wristOpacity;
                     PositionP5NativePiece(p,position+rotation*new Vector3(p.Offset.x,p.Offset.y,0),rotation,width,wristVisible&&p.Name!="Sprint");
@@ -820,6 +916,7 @@ if(localReveal!=null)_harmony.Patch(localReveal,postfix:new HarmonyMethod(typeof
                 // Losing the wrist anchor hides its spatial copies. Keep the native draw
                 // panels leased so the original flat display cannot reappear in XR.
                 foreach(var piece in _p5NativeWristPieces){
+                    if(piece.Name=="Sprint" && vrPrefs.HandStamina){sprintPiece=piece;continue;}
                     if(piece.Root?.activeSelf==true)piece.Root.SetActive(false);
                     if(piece.SourcePanel==null)BindP5NativeSourcePanel(piece);
                     if(piece.SourcePanel.alpha!=0)piece.SourcePanel.alpha=0;
@@ -833,7 +930,7 @@ if(localReveal!=null)_harmony.Patch(localReveal,postfix:new HarmonyMethod(typeof
                 if(_wristShelter.DisplayPanel.alpha!=_wristOpacity)_wristShelter.DisplayPanel.alpha=_wristOpacity;
                 PositionP5NativePiece(_wristShelter,spot,mount.rotation,WristStatusLayout.WindBox,wristVisible&&windOn);
             }
-            ShowP5WristCalibrationHint(head,wristCalibration);
+
             // Bow also uses this genuine native ammunition widget. Keeping its
             // original flat popup while spatializing firearms left arrow count
             // floating in the centre of the real Bow regression58 stereo view.
@@ -841,10 +938,25 @@ if(localReveal!=null)_harmony.Patch(localReveal,postfix:new HarmonyMethod(typeof
                 &&(IsP5SupportedGunHand(h)||IsBowGear(h.NativeEquippedItem)||h.NativeEquippedItem?.m_FlareItem!=null);
             var primary=AmmoHand(_rightPhysicalGrab)?_rightPhysicalGrab:AmmoHand(_leftPhysicalGrab)?_leftPhysicalGrab:null;
             bool ammoVisible=gameplay&&primary?.NativeVisualBound==true&&_p5NativeAmmoPiece!=null;
+            bool showAim=false, physicalAim=false;
+            float reserve=1f;
+            if(vrPrefs.HandStamina && ammoVisible && _sessionFocused && !HandRadialOwnsOverlay
+               && (primary.Right?_rightControllerTracked:_leftControllerTracked)){
+                var gear=primary.NativeEquippedItem;
+                bool isBow=IsBowGear(gear);
+                bool rifle=gear?.m_GunItem?.m_GunType==GunType.Rifle;
+                if((isBow && gear.m_BowItem) || rifle){
+                    physicalAim=isBow ? _physicalBow.BowGear==gear && _physicalBow.Nocked && _physicalBow.DrawFraction>.03f
+                                       : IsP5FrontRifleSupport(primary.Right?_leftPhysicalGrab:_rightPhysicalGrab);
+                    reserve=PhysicalReserve(gear,physicalAim);
+                    showAim=physicalAim || GaugeVisible(native.m_AimingStaminaBar);
+                }
+            }
+            if(sprintPiece!=null)PositionSprint(sprintPiece,native,head,gameplay,ammoVisible && primary.Right);
             if(_p5NativeAimPiece!=null){
                 if(_p5NativeAimPiece.SourcePanel==null)BindP5NativeSourcePanel(_p5NativeAimPiece);
                 if(_p5NativeAimPiece.SourcePanel!=null)_p5NativeAimPiece.SourcePanel.alpha=0;
-                if(_p5NativeAimPiece.Root!=null)_p5NativeAimPiece.Root.SetActive(false);
+                if(!showAim && _p5NativeAimPiece.Root!=null)_p5NativeAimPiece.Root.SetActive(false);
             }
             if(ammoVisible){
                 var anchor=primary.Right?_rightControllerAnchor:_leftControllerAnchor;
@@ -866,8 +978,12 @@ if(localReveal!=null)_harmony.Patch(localReveal,postfix:new HarmonyMethod(typeof
                 // The six revolver rounds use slots 5-10, shifted toward
                 // the reserve. Centre only visible ammunition, also when mirrored.
                 
+                if(IsBowGear(primary.NativeEquippedItem))ReadQuiver(primary,ammo);
                 PositionP5NativePiece(_p5NativeAmmoPiece,position,upright,HandGaugeWidth,true,duration,IsBowGear(primary.NativeEquippedItem));
-            if(_p5NativeAimPiece!=null)PositionP5NativePiece(_p5NativeAimPiece,position-Vector3.up*.028f,upright,.078f,false);
+            if(_p5NativeAimPiece!=null){
+                PositionP5NativePiece(_p5NativeAimPiece,DialPosition(position,upright,head,true),upright,HandGaugeWidth,showAim,allowInactiveSource:physicalAim);
+                if(physicalAim)PaintDrawReserve(native,reserve);
+            }
             _p5NativeAmmoBorrowed=true;
             }else if(_p5NativeAmmoBorrowed||_p5NativeAmmoPiece!=null){
                 if(_p5NativeAmmoPiece.Root!=null)_p5NativeAmmoPiece.Root.SetActive(false);

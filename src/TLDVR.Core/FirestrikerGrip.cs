@@ -16,6 +16,10 @@ public sealed partial class CoreMod
         internal bool ExactToolHandle;
         internal bool LegacyHammerCurl;
         internal bool FixedWoodMatch;
+        internal float WaterCanRadius;
+        internal Transform WaterThumb;
+        internal (Transform node, Quaternion local)[] WaterFingerPose;
+        internal P5AuthoredGunPose BoxGrip;
         internal WorldHold? Contact;
         internal PickupBlend? Seating;
         internal Quaternion CoverAdjustment;
@@ -41,7 +45,6 @@ public sealed partial class CoreMod
     private bool BindMeasuredGrip(PhysicalHandGrabState hand, GearItem gear, Bounds? displayedTool)
     {
         hand.UtilityGrip = null;
-        if (_fieldRequested && FieldDeviceGrip(hand,gear))return true;
         if (gear == null || UsesCanonicalHatchetGrip(gear.name, hand.Right)) return false;
         // The rest of the knife family must reach the same calibrated
         // controller pose as the hunting knife, before generic shafts.
@@ -151,7 +154,7 @@ public sealed partial class CoreMod
                 binding.HandPoint = visual.NativePalmWrist + rotation * (binding.HandPoint - visual.NativePalmWrist);
                 binding.HandRotation = rotation * binding.HandRotation;
             }
-            if (bound && gear.name == "GEAR_WoodMatches")
+            if (bound && gear.name == "GEAR_WoodMatches" && _woodMatch?.Picker!=hand)
                 TryAlignNativeWoodBox(hand.UtilityGrip,hand.Right);
             return bound;
         }
@@ -160,43 +163,6 @@ public sealed partial class CoreMod
             // An unsupported source retains its ordinary physical grab.
             return false;
         }
-    }
-
-    private static void TryAlignNativeWoodBox(UtilityGripBinding binding,bool right)
-    {
-        if (binding?.Hand?.HasNativePalmFrame != true || !binding.FixedWoodMatch) return;
-        var prop = GameManager.GetPlayerAnimationComponent()?.m_LeftPropPoint?.transform;
-        var wrist = FindTravoisWrist(prop, "LeftWristJoint");
-        if (!wrist || !prop || prop.parent?.name != "LeftPalm") return;
-        // FPH_Matchbox is attached at this original prop point with identity
-        // local rotation. Its native box and the world sleeve share X/Y/Z
-        // dimensions. Transfer the authored prop pose between anatomical palms.
-        var bones = wrist.GetComponentsInChildren<Transform>(true);
-        Transform Bone(string suffix) => bones.SingleOrDefault(t => t.name.EndsWith(suffix,StringComparison.Ordinal));
-        var index = Bone("HandIndex1");
-        var middle = Bone("HandMiddle1");
-        var ring = Bone("HandRing1");
-        var pinky = Bone("HandPinky1");
-        if (!index || !middle || !ring || !pinky) return;
-        var along = (index.position+middle.position+ring.position+pinky.position)*.25f-wrist.position;
-        var length = along.magnitude;
-        var across = Vector3.ProjectOnPlane(index.position-pinky.position,along);
-        if (length<.02f || length>.2f || across.sqrMagnitude<.00001f) return;
-        var visual = binding.Hand;
-        var curlSide = Mathf.Sign(Vector3.Dot(Vector3.Cross(visual.NativePalmAlong,
-            visual.NativePalmAcross),visual.NativePalmNormal));
-        var original = Quaternion.LookRotation(along.normalized,
-            Vector3.Cross(along,across).normalized*curlSide*(right?-1f:1f));
-        var local = Quaternion.Inverse(original)*prop.rotation;
-        var point = Quaternion.Inverse(original)*(prop.position-wrist.position);
-        if (right)
-        {
-            local = new Quaternion(local.x,-local.y,-local.z,local.w);
-            point.x = -point.x;
-        }
-        var palm = Quaternion.LookRotation(visual.NativePalmAlong,visual.NativePalmNormal);
-        binding.HandRotation = palm*local*Quaternion.AngleAxis(180f,Vector3.right);
-        binding.HandPoint = visual.NativePalmWrist+palm*point*(visual.NativePalmLength/length);
     }
 
     private static bool BindFirestrikerGrip(PhysicalHandGrabState hand, GearItem gear,
@@ -486,11 +452,24 @@ public sealed partial class CoreMod
         // including opened lids whose bounds no longer centre on the can.
         if (CanWithRim(gear.name))
             itemPoint=(itemPoint??bounds.center)-Vector3.up*.014f;
+        var fingers=new Vector3(Mathf.Max(0f, pose.Channels.x - openFingers),
+                Mathf.Max(0f, pose.Channels.y - openFingers), Mathf.Max(0f, pose.Channels.z - openFingers));
+        float canRadius=0f;
+        if(recycled && visual.HasNativePalmFrame && visual.IsBareHand && !visual.NativeJoinedFingers &&
+            gear.m_CookingPotItem is {} water && water && water.GetCookingState()==CookingPotItem.CookingState.Ready &&
+            water.m_LitersWaterBeingBoiled>Il2CppTLD.IntBackedUnit.ItemLiquidVolume.Zero){
+            // The broad upright can sits farther out than the snack reference.
+            // Retain the grip height, item scale and native water axis.
+            canRadius=(bounds.extents.x+bounds.extents.z)*.5f;
+            var shift=Vector3.ProjectOnPlane(visual.NativePalmNormal*.045f+visual.NativePalmAlong*.016f,
+                pose.MeshRotation*correction*Vector3.up);
+            pose=pose with {WristOffset=pose.WristOffset+shift};
+            fingers=new Vector3(.01f,.03f,0f);
+        }
         hand.UtilityGrip = new UtilityGripBinding
         {
             Gear = gear, Hand = visual, ItemCentre = itemPoint ?? bounds.center,
-            Channels = new Vector3(Mathf.Max(0f, pose.Channels.x - openFingers),
-                Mathf.Max(0f, pose.Channels.y - openFingers), Mathf.Max(0f, pose.Channels.z - openFingers)),
+            Channels = fingers, WaterCanRadius=canRadius,
             HandPoint = visual.NativePalmWrist + pose.WristOffset, HandRotation = pose.MeshRotation * correction,
             FixedWoodMatch = fixedWoodMatch,
         };
@@ -508,7 +487,7 @@ public sealed partial class CoreMod
         var binding = hand.UtilityGrip;
         if (binding == null || binding.Gear != hand.HeldItem || binding.Hand.PoseRenderer == null)
             return;
-        var trackedHand = binding.Hand.PoseRenderer.transform;
+        var trackedHand = binding.BoxGrip != null ? binding.Hand.HandObject.transform : binding.Hand.PoseRenderer.transform;
         var scale=hand.PreviewScale ?? binding.Gear.transform.lossyScale;
         rotation = trackedHand.rotation * binding.HandRotation;
         position = trackedHand.TransformPoint(binding.HandPoint)

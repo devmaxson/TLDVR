@@ -15,6 +15,7 @@ public sealed partial class CoreMod
     private string vrFile;
     private int vrHover,vrDrag=-1,vrCancelFrame=-1,vrLastAction=-1;
     private int[] vrRows;
+    private bool vrMore;
     private float vrX;
     private Transform vrOwner;
     private GameObject vrSurface;
@@ -58,10 +59,7 @@ public sealed partial class CoreMod
             var folder=isolated ? Environment.GetEnvironmentVariable("TLDVR_OPTIONS_TEST_FOLDER")
                 : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if(!string.IsNullOrWhiteSpace(folder) && Path.IsPathFullyQualified(folder)){
-                var privateFolder=Environment.GetEnvironmentVariable("TLDVR_PRIVATE_OPTIONS");
-                vrFile=!isolated && vrTrialEnabled && !string.IsNullOrEmpty(privateFolder) && Path.IsPathFullyQualified(privateFolder)
-                    ? Path.Combine(privateFolder,"VR-Optionen.ini")
-                    : Path.Combine(folder,"TLDVR","VR-Optionen.ini");
+                vrFile=Path.Combine(folder,"TLDVR","VR-Optionen.ini");
                 if(File.Exists(vrFile)){
                     try {vrPrefs=VrPreferences.Parse(File.ReadAllText(vrFile));}
                     catch(Exception){
@@ -144,7 +142,13 @@ public sealed partial class CoreMod
                 sandbox.m_BasicMenuRoot.activeInHierarchy)__result=true;
         }catch(Exception){ /* Let native input continue during scene changes. */ }
     }
-    private static void OptionsList(Panel_OptionsMenu __instance)=>Instance?.AddVrItem(__instance,__instance.m_BasicMenu);
+    private static void OptionsList(Panel_OptionsMenu __instance)
+    {
+        if(Instance==null)return;
+        Instance.optionHintOwner=__instance;
+        Instance.nextOptionHint=0;
+        Instance.AddVrItem(__instance,__instance.m_BasicMenu);
+    }
     private VrLocale vrWords;
     private BasicMenu vrMenu;
     private static void VrLanguageChanged()
@@ -194,6 +198,7 @@ public sealed partial class CoreMod
         if(!vrOpen || !vrOwner || vrWords==language)return;
         vrWords=language;
         vrDrag=-1;vrHover=0;_p5MenuRequiresNeutral=true;
+        try{optionsKey.Clear();}catch(Exception){}
         if(vrSurface){vrSurface.SetActive(false);Object.Destroy(vrSurface);}
         vrWidgets.Clear();CreateVrBoard();
     }
@@ -234,9 +239,11 @@ public sealed partial class CoreMod
         if(vrOpen || !_sessionStarted || !panel)return;
         try{
             vrHeightError=false;vrOwner=panel.transform;
+            optionHintOwner=panel as Panel_OptionsMenu;
+            RefreshOptionHints(true);
             vrImperial=ReadVrImperial();
             vrWords=VrLocale.For(Localization.Language);vrHover=0;vrDrag=-1;vrSaveError=false;
-            vrDraft=vrPrefs.Copy();vrDraft.SetSwitch(0,trialFull);
+            vrMore=false;vrDraft=vrPrefs.Copy();vrDraft.SetSwitch(0,trialFull);
             if(viewOnly)OpenClassicOptions(panel);
             vrOpen=true;vrLastAction=Time.frameCount;
             _p5MenuRequiresNeutral=true;
@@ -247,6 +254,7 @@ public sealed partial class CoreMod
     }
     private void TickVrOptions(bool visible)
     {
+        if(visible && !viewOnly)RefreshOptionHints();
         if(!vrOpen && !vrRelabel)return;
         try {
             if(vrRelabel)RefreshVrLanguage();
@@ -274,8 +282,8 @@ public sealed partial class CoreMod
             vrStepArmed=false;
             return;
         }
-        if(Mathf.Abs(stick.x)<.35f){vrStepArmed=true;vrStepDirection=0;return;}
-        if(!vrStepArmed || Mathf.Abs(stick.x)<.66f || Mathf.Abs(stick.y)>.67f)return;
+        if(Mathf.Abs(stick.x)<vrPrefs.Deadzone(.35f)){vrStepArmed=true;vrStepDirection=0;return;}
+        if(!vrStepArmed || Mathf.Abs(stick.x)<vrPrefs.Deadzone(.32f)*.5f+.5f || Mathf.Abs(stick.y)>.67f)return;
         int direction=stick.x<0?-1:1;
         float now=Time.unscaledTime;
         if(vrStepDirection!=0 && (direction!=vrStepDirection || now<vrNextStep))return;
@@ -319,6 +327,7 @@ public sealed partial class CoreMod
         vrStepArmed=false;vrStepDirection=0;
         RestoreClassicOptions();
         vrOpen=false;vrDraft=null;vrHover=0;vrDrag=-1;vrOwner=null;
+        try{optionsKey.Clear();}catch(Exception){}
         if(vrSurface){vrSurface.SetActive(false);Object.Destroy(vrSurface);}
         vrSurface=null;vrWidgets.Clear();
     }
@@ -329,13 +338,39 @@ public sealed partial class CoreMod
         vrX=u*1280;
         if(prevLeft!=(vrX<551))vrDrawDirty=true;
         int hover=VrPreferences.Hit(vrX,(1-v)*720,vrRows);
+        if(hover==(vrMore?8:9))hover=0;
         if(hover!=vrHover){vrHover=hover;vrDrawDirty=true;}
     }
+    private int vrPointFrame=-1;
+
+    // Consume a tracked ray and its button sample together. NGUI can skip ProcessMouse
+    // or run before the new aim point, especially when switching control schemes.
+    private void DispatchVrPoint()
+    {
+        if (vrPointFrame==Time.frameCount || !P5MenuHasFocus()) return;
+        vrPointFrame=Time.frameCount;
+        if (!_titleActive) SampleMotionControllerInput();
+        bool held=_titleActive ? _titleHeld : (_rightTriggerHeld || _rightPrimaryButton.Held);
+        bool edge=_titleActive ? _titlePressed : (_rightTriggerPressedThisFrame || _rightPrimaryButton.PressedThisFrame);
+        if (!held) _p5MenuRequiresNeutral=false;
+        if (_p5MenuRequiresNeutral || MenuPointerBusy(UICamera.GetMouse(0))){
+            if(edge)SupportNote(_p5MenuRequiresNeutral?"options blocked: awaiting neutral":"options blocked: other pointer");
+            return;
+        }
+        if(edge)SupportNote(vrHover==0?"options press: no target":"options press dispatched");
+        VrAction(true,edge && held,held);
+    }
+
     private bool VrBack(bool edge)
     {
         if(vrOpen && edge){vrCancelFrame=Time.frameCount;CloseVrOptions(false);}
         return vrOpen || vrCancelFrame==Time.frameCount;
     }
+    private static void VrClickSound()
+    {
+        try{GameAudioManager.PlayGUIButtonClick();}catch{}
+    }
+
     private void CloseVrOptions(bool applied)
     {
         DestroyVrOptions();
@@ -382,20 +417,28 @@ public sealed partial class CoreMod
                     GameAudioManager.PlayGUIButtonClick();
                 }
             }
+            else if(id==8 || id==9){
+                if((id==8)==vrMore)return true;
+                vrMore=id==8;
+                vrHover=viewOnly?(vrMore?9:8):0;
+                LayoutVrRows();
+                GameAudioManager.PlayGUIButtonClick();
+            }
             else if(id==2){
                 vrDraft=new VrPreferences();
-                LayoutVrRows();
+                LayoutVrRows();VrClickSound();
             }
-            else if(id==4)CloseVrOptions(false);
+            else if(id==4){CloseVrOptions(false);VrClickSound();}
             else if(id==3){
                 try{vrDraft.Write(vrFile);}
-                catch(Exception e){vrSaveError=true;LoggerInstance.Warning("VR-OPTIONS write failed: "+e.Message);return true;}
+                catch(Exception e){SupportNote("options save failed",SupportHistory.Reason.Error);vrSaveError=true;LoggerInstance.Warning("VR-OPTIONS write failed: "+e.Message);return true;}
+                SupportNote("options saved");
                 bool sample=vrPrefs[2]!=vrDraft[2];
                 bool newHeight=vrPrefs.Seated!=vrDraft.Seated || vrPrefs.ReferenceMm!=vrDraft.ReferenceMm;
                 int previousRoom=VrRoom();
                 vrPrefs=vrDraft;
                 classicFollow=vrPrefs[10]==1;
-                CloseVrOptions(true);
+                CloseVrOptions(true);VrClickSound();
                 if(newHeight)ApplyEyeReference();
                 if(_titleActive && previousRoom!=VrRoom())_swapTitleRoom=true;
                 if(!viewOnly && trialEnabled && trialFull!=(vrPrefs[0]==1))ChangeTrialMode();

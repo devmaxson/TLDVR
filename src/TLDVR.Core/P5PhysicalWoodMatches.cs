@@ -19,6 +19,21 @@ public sealed partial class CoreMod
         internal float ReachUntil,ShakeAt;
         internal int InitialUnits;
         internal bool Inventory,LatchedBox,LatchedStick,ReturnOpen,ManualTray,TrayHeld;
+        internal GearItem Shell;
+        internal bool Separate;
+        internal int ContactSide;
+        internal Vector3 Constraint;
+        internal Vector3 AppliedAt;
+        internal bool Applied;
+        internal void Project(Transform item)
+        {
+            if (!item || Constraint.sqrMagnitude<1e-12f){Applied=false;return;}
+            item.position+=Constraint;
+            AppliedAt=item.position;
+            Applied=true;
+        }
+        internal Vector3 LastHead;
+        internal bool HasHead,Warm;
         internal float TrayTarget,TrayStart,TrayHandStart;
         internal Vector3 LastVelocity;
         internal Transform Cover;
@@ -26,6 +41,8 @@ public sealed partial class CoreMod
         internal Transform Box, Drawer, SelectedStick;
         internal Vector3 HolderPosition, Mouth, HolderChannels;
         internal MotionHandVisual HolderVisual;
+        internal P5AuthoredGunPose BoxGrip;
+        internal Transform PriorAttachment;
         internal Quaternion HolderRotation, HolderWrist;
         internal Bounds SleeveBounds;
         internal MeshFilter NativeStick;
@@ -43,6 +60,11 @@ public sealed partial class CoreMod
         Transform anchor, MotionButtonState grip, bool triggerPressed)
     {
         if (!_woodMatchLab || _woodMatchFault) return false;
+        bool pinch=hand.Right?_rightTriggerHeld:_leftTriggerHeld;
+        if (_woodMatch==null && hand.NativeWoodMatchCarrier && hand.NativeWoodMatchCarrier==hand.NativeEquippedItem){
+            if(!pinch)ReleaseSingleMatch(hand);
+            return true;
+        }
         try
         {
             var s = _woodMatch;
@@ -51,8 +73,9 @@ public sealed partial class CoreMod
                 !HandOwnsItem(hand) && WoodMatchGripHeld(other) && anchor &&
                 TryGetGearWorldVisualBounds(other.HeldItem,out var boxBounds) &&
                 boxBounds.SqrDistance(ReceivingPalm(hand)??anchor.position)<.045f*.045f;
-            if(s==null && !trayRequest && triggerPressed && gear?.name=="GEAR_WoodMatches")return true;
-            if (s == null && !trayRequest && (!triggerPressed || gear?.name!="GEAR_PackMatches")) return false;
+            // The holding hand can open the box with Trigger. Pulling the drawer
+            // with the other hand remains available for manual operation.
+            if (s == null && !trayRequest && (!triggerPressed || gear?.name is not ("GEAR_PackMatches" or "GEAR_WoodMatches"))) return false;
             if (!WoodMatchHandsAvailable())
             {
                 ClearPhysicalWoodMatches();
@@ -64,9 +87,10 @@ public sealed partial class CoreMod
                 var picker=trayRequest?hand:other;
                 gear=holder.HeldItem;
                 var holderAnchor=holder.Right?_rightControllerAnchor:_leftControllerAnchor;
-                if (!WoodMatchGripHeld(holder) || HandOwnsItem(picker) || gear.m_MatchesItem?.IsBurning() != false
+                if ((!WoodMatchGripHeld(holder) && !holder.WaitForRecoveryGrip) || HandOwnsItem(picker) || gear.m_MatchesItem?.IsBurning() != false
                     || !(gear.m_StackableItem?.m_Units > 0))return true;
                 if(!OpenWoodMatches(holder,picker,holderAnchor,gear))PulseControllerHaptics(holder.Right,.12f,.04f);
+                if(_woodMatch!=null)_woodMatch.Inventory=holder.WaitForRecoveryGrip;
                 if(trayRequest && _woodMatch is { } opened){
                     opened.ManualTray=true;
                     opened.TrayHeld=true;
@@ -78,7 +102,7 @@ public sealed partial class CoreMod
 
             if (hand == s.Holder)
             {
-                if(s.Inventory && grip.Held)s.LatchedBox=true;
+                if(grip.Held){s.LatchedBox=true;hand.WaitForRecoveryGrip=false;}
                 if ((!grip.Held && (!s.Inventory || s.LatchedBox)) || (s.Sequence.Phase == MatchPhase.Open && hand.HeldItem != s.Gear))
                 {
                     ClearPhysicalWoodMatches();
@@ -94,14 +118,14 @@ public sealed partial class CoreMod
                     if(!s.ManualTray)ClearPhysicalWoodMatches();
                     return true;
                 }
-                return s.Sequence.Phase != MatchPhase.Open;
+                return true;
             }
 
             if (hand != s.Picker) return false;
             if (s.ManualTray && anchor && s.Box && (s.Sequence.Phase is MatchPhase.Open or MatchPhase.Held)){
                 bool trigger=hand.Right?_rightTriggerHeld:_leftTriggerHeld;
                 var local=s.Box.InverseTransformPoint(anchor.position);
-                if(triggerPressed && (!HandOwnsItem(hand) || hand.NativeEquippedItem==s.Gear) &&
+                if(triggerPressed && s.Sequence.Phase==MatchPhase.Open && s.TrayTarget<WoodMatchDrawerLayout.Travel-.008f && (!HandOwnsItem(hand) || hand.NativeEquippedItem==s.Gear) &&
                     Mathf.Abs(local.x-(s.SleeveBounds.max.x+s.TrayTarget))<.055f &&
                     Mathf.Abs(local.z-s.SleeveBounds.center.z)<.06f &&
                     Mathf.Abs(local.y-s.SleeveBounds.center.y)<.06f){
@@ -116,25 +140,21 @@ public sealed partial class CoreMod
             }
             if (s.Sequence.Phase == MatchPhase.Open)
             {
-                if (grip.PressedThisFrame) s.ReachUntil=Time.unscaledTime+.55f;
-                if (grip.Held && Time.unscaledTime<=s.ReachUntil && !HandOwnsItem(hand)
+                if (triggerPressed) s.ReachUntil=Time.unscaledTime+.55f;
+                if (pinch && Time.unscaledTime<=s.ReachUntil && !HandOwnsItem(hand)
                     && TryReachOpenedWoodMatch(s, hand, out var fromMouth)
                     && s.Sequence.TryExtract(s.BoxId, hand.Right, true, ToNumerics(fromMouth)))
                 {
-                    // This is the existing physical hand-off followed by the normal
-                    // native equip. No extra GearItem is created for the wooden prop.
-                    s.OriginalBoxRenderer.forceRenderingOff = s.OriginalBoxHidden;
-                    TransferPhysicalItemBetweenHands(hand, anchor, s.Holder);
-                    if (hand.HeldItem != s.Gear || !TryActivateHeldPhysicalItem(hand, anchor)
-                        || hand.NativeEquippedItem == null || hand.NativeEquippedItem.name is not ("GEAR_WoodMatches" or "GEAR_PackMatches")
+                    if(!TakeSingleMatch(s,hand,anchor) || !TryActivateHeldPhysicalItem(hand, anchor)
+                    || hand.NativeEquippedItem == null || hand.NativeEquippedItem.name is not ("GEAR_WoodMatches" or "GEAR_PackMatches")
                         || hand.NativeEquippedItem.m_MatchesItem?.IsBurning() != false)
                     {
                         ClearPhysicalWoodMatches();
                         return true;
                     }
                     s.SelectedStick.gameObject.SetActive(false);
-                    if(s.ManualTray)s.ReturnOpen=true;
-                    s.Gear = hand.NativeEquippedItem;
+                    s.ReturnOpen=true;
+                    s.Gear = hand.NativeEquippedItem; s.LatchedStick=true;
                     hand.NativeWoodMatchCarrier = s.Gear;
                     if (!s.Gear.m_MatchesItem.IsFresh()) s.Gear.m_MatchesItem.OnEquip();
                     LoggerInstance.Msg($"P5-WOOD-MATCH extracted box={s.BoxId} native={s.Gear.GetInstanceID()} right={hand.Right}");
@@ -142,29 +162,18 @@ public sealed partial class CoreMod
                 }
                 // The second grip belongs to the exposed matches while open,
                 // never let the generic transfer take the whole packet.
-                return grip.Held;
+                return pinch || grip.Held;
             }
-
-            if(s.Inventory && grip.Held)s.LatchedStick=true;
-            if(s.ReturnOpen && grip.ReleasedThisFrame && hand.NativeEquippedItem==s.Gear &&
-                s.Gear?.m_MatchesItem?.IsFresh()==true && !s.Gear.m_MatchesItem.IsBurning() && s.Drawer.gameObject.activeSelf &&
-                WoodMatchTip(s,hand,out var point) && (point-s.Box.TransformPoint(s.Mouth)).sqrMagnitude<.045f*.045f){
-                var pack=s.Gear;var holder=s.Holder;
-                var units=Mathf.Min(s.InitialUnits, pack.m_StackableItem?.m_Units ?? 0);
-                ClearPhysicalWoodMatches();
-                StowNativeEquippedGrab(hand);
-                if(pack && units>0 && pack.m_InPlayerInventory && !HandOwnsItem(holder)){
-                    ReturnBorrowedTool(GameManager.GetPlayerManagerComponent(),holder,pack,units);
-                    holder.WaitForRecoveryGrip=true;
-                }
-                return true;
-            }
-            if ((!grip.Held && (!s.Inventory || s.LatchedStick)) || hand.NativeEquippedItem != s.Gear)
-            {
+            if(hand.NativeEquippedItem!=s.Gear){
                 ClearPhysicalWoodMatches();
                 return false;
             }
-            return false;
+            if(s.Inventory && !s.LatchedStick){
+                if(!pinch)return true;
+                s.LatchedStick=true;
+            }
+            if(!pinch)ReturnSingleMatch(s);
+            return true;
         }
         catch (Exception error)
         {
@@ -173,6 +182,73 @@ public sealed partial class CoreMod
             LoggerInstance.Warning("Optional wooden matches interaction stopped: " + error.Message);
             return false;
         }
+    }
+
+    // Split only one native unit out of a loose stack. The original pack
+    // stays a world object in the box hand, even while the other is alight.
+    private bool TakeSingleMatch(WoodMatchSession session, PhysicalHandGrabState hand, Transform anchor)
+    {
+        var pack=session.Shell;
+        if(!IsMatchPack(pack) || session.Holder.HeldItem!=pack || pack.m_InPlayerInventory)return false;
+        int count=pack.m_StackableItem.m_Units;
+        if(count==1){
+            session.OriginalBoxRenderer.forceRenderingOff=session.OriginalBoxHidden;
+            TransferPhysicalItemBetweenHands(hand,anchor,session.Holder);
+            return hand.HeldItem==pack;
+        }
+        var single=pack.InstantiateStackable(1);
+        if(!single || single==pack)return false;
+        if(single.m_StackableItem?.m_Units!=1 || single.name!=pack.name || pack.m_StackableItem.m_Units!=count){
+            UnityEngine.Object.Destroy(single.gameObject);
+            return false;
+        }
+        pack.m_StackableItem.m_Units=count-1;
+        session.Separate=true;
+        single.transform.position=anchor.position;
+        single.gameObject.SetActive(true);
+        single.InitializeInteraction();
+        BeginPhysicalGrab(hand,anchor,single,suppressItemInfoPresentation:true);
+        return hand.HeldItem==single;
+    }
+
+    private void ReleaseSingleMatch(PhysicalHandGrabState hand)
+    {
+        var item=hand.NativeWoodMatchCarrier;
+        if(!item || hand.NativeEquippedItem!=item)return;
+        hand.NativeGripLatched=false;
+        if(item.m_MatchesItem.IsBurning())item.m_MatchesItem.PutoutMatch(true,false);
+        else StowNativeEquippedGrab(hand);
+    }
+
+    private void ReturnSingleMatch(WoodMatchSession session)
+    {
+        var hand=session.Picker;
+        var holder=session.Holder;
+        var unit=session.Gear;
+        bool unused=unit && unit.m_MatchesItem.IsFresh() && !unit.m_MatchesItem.IsBurning();
+        ClearPhysicalWoodMatches();
+        ReleaseSingleMatch(hand);
+        var pack=holder.HeldItem;
+        if(unused && IsMatchPack(unit) && unit.m_InPlayerInventory && P5OwnsInventoryGear(unit)){
+            if(session.Separate && pack && pack==session.Shell && pack.name==unit.name &&
+                !pack.m_InPlayerInventory && pack.m_StackableItem.m_Units==session.InitialUnits-1){
+                var inventory=GameManager.GetInventoryComponent();
+                if(inventory){
+                    if(unit.m_StackableItem.m_Units>1)unit.m_StackableItem.m_Units--;
+                    else inventory.DestroyGear(unit);
+                    pack.m_StackableItem.m_Units++;
+                }
+            }else if(!session.Separate && !HandOwnsItem(holder)){
+                ReturnBorrowedTool(GameManager.GetPlayerManagerComponent(),holder,unit,
+                    Mathf.Min(session.InitialUnits,unit.m_StackableItem.m_Units));
+                pack=holder.HeldItem;
+            }
+        }
+        if(!pack || !IsMatchPack(pack))return;
+        holder.WaitForRecoveryGrip=session.Inventory && !session.LatchedBox;
+        var anchor=holder.Right?_rightControllerAnchor:_leftControllerAnchor;
+        if(anchor && !HandOwnsItem(hand) && OpenWoodMatches(holder,hand,anchor,pack,true) && _woodMatch!=null)
+            _woodMatch.Inventory=holder.WaitForRecoveryGrip;
     }
 
     private static System.Numerics.Vector3 ToNumerics(Vector3 v) => new(v.x, v.y, v.z);
@@ -197,12 +273,16 @@ public sealed partial class CoreMod
 
     private void BindWoodMatchFx(PhysicalHandGrabState hand, Transform hook, Transform sourceProp)
     {
-        var before = new NativeEffectTransformState(hook);
+        var before = new NativeEffectTransformState(hook,true);
         try
         {
             // Leave FX local to its original hook. The native burn update
             // writes the local slide of this same effect object.
             var pose = new WoodMatchFxPose(hook, sourceProp);
+            if(pose.Glow)hand.NativeOriginalWeaponEffectTransformStates.Add(new NativeEffectTransformState(pose.Glow));
+            // The desktop animation moves its origin again after LateUpdate.
+            // Keep the native emitter with the tracked visual until Restore.
+            hook.SetParent(hand.NativeDetachedWeaponRoot.transform,true);
             SetLayerRecursively(hook, MotionHandsLayer);
             hand.NativeOriginalWeaponEffectTransformStates.Add(before);
             hand.NativeWoodMatchFx = pose;
@@ -274,7 +354,7 @@ public sealed partial class CoreMod
         var calibration = GetGripCalibrationPose(gear, holder.Right, create: false, holder.NativeAlternateGripTarget);
         var channels = binding.Channels + new Vector3(calibration?.HandClosure ?? 0f, 0f, calibration?.HandThumb ?? 0f);
         var s = new WoodMatchSession { Paper=paper, Holder = holder, Picker = picker, Gear = gear, BoxId = gear.GetInstanceID(),
-            InitialUnits=gear.m_StackableItem.m_Units,
+            Shell=gear, InitialUnits=gear.m_StackableItem.m_Units,
             Sequence = new MatchboxSequence(new StrikerStrip(paper?.070f:.082f, WoodMatchDrawerLayout.HeadContactWidth)), OriginalBoxRenderer = renderer,
             OriginalBoxHidden = renderer.forceRenderingOff, HolderVisual = grasp, HolderChannels = channels,
             HolderWrist = Quaternion.Inverse(anchor.rotation) * grasp.HandObject.transform.rotation };
@@ -287,16 +367,21 @@ public sealed partial class CoreMod
         var bounds = s.SleeveBounds = source.sharedMesh.bounds;
         s.Box = WoodMatchModel("TLDVR-WoodMatches", null);
         s.Box.localScale = source.transform.lossyScale;
+        s.BoxGrip = binding.BoxGrip;
+        if (s.BoxGrip != null){s.PriorAttachment=s.BoxGrip.Attachment; s.BoxGrip.Attachment = s.Box;}
         s.HolderPosition = anchor.InverseTransformPoint(source.transform.position);
         s.HolderRotation = Quaternion.Inverse(anchor.rotation) * source.transform.rotation;
         if(inventory){
-            var hand=grasp.PoseRenderer.transform;
+            var hand=s.BoxGrip!=null ? grasp.HandObject.transform : grasp.PoseRenderer.transform;
             var rotation=hand.rotation*binding.HandRotation;
             var position=hand.TransformPoint(binding.HandPoint)-rotation*Vector3.Scale(binding.ItemCentre,gear.transform.lossyScale);
             s.HolderPosition=anchor.InverseTransformPoint(position+rotation*Vector3.Scale(gear.transform.InverseTransformPoint(source.transform.position),gear.transform.lossyScale));
             s.HolderRotation=Quaternion.Inverse(anchor.rotation)*rotation*Quaternion.Inverse(gear.transform.rotation)*source.transform.rotation;
         }
         s.Box.SetPositionAndRotation(anchor.TransformPoint(s.HolderPosition),anchor.rotation*s.HolderRotation);
+        // Keep the open sleeve in the tracked frame even between LateUpdate
+        // and the render pose refresh. Preserve its world scale.
+        s.Box.SetParent(anchor,true);
 
         if (!paper) {
         s.OpenSleeve = UnityEngine.Object.Instantiate(source.sharedMesh).TryCast<Mesh>();
@@ -355,14 +440,15 @@ public sealed partial class CoreMod
         };
         s.Drawer.gameObject.AddComponent<MeshRenderer>().sharedMaterial = s.DrawerMaterial;
         }
-        int displayedMatches = Mathf.Min(4, gear.m_StackableItem.m_Units);
-        int selected = (displayedMatches - 1) / 2;
+        int displayedMatches = Mathf.Min(paper ? 6 : 12, gear.m_StackableItem.m_Units);
+        int lanes=paper?6:4; int selected = displayedMatches-1;
         float stickOrigin = WoodMatchDrawerLayout.StickOrigin(matches.sharedMesh.bounds.min.y);
         for (int i = 0; i < displayedMatches; i++)
         {
             var stick = WoodMatchModel("TLDVR-WoodMatches-Tray-Stick", s.Drawer);
             stick.localPosition = new Vector3(stickOrigin, WoodMatchDrawerLayout.StickHeight,
-                WoodMatchDrawerLayout.StickLane(i, displayedMatches));
+                WoodMatchDrawerLayout.StickLane(i%lanes,Mathf.Min(lanes,displayedMatches-(i/lanes)*lanes)));
+            stick.localPosition+=Vector3.up*((i/lanes)*.0035f);
             if(paper)stick.localPosition+=new Vector3(bounds.center.x,bounds.max.y+.003f-WoodMatchDrawerLayout.StickHeight,bounds.center.z);
             stick.localRotation = Quaternion.AngleAxis(90f, Vector3.forward);
             stick.gameObject.AddComponent<MeshFilter>().sharedMesh = matches.sharedMesh;
@@ -507,7 +593,7 @@ public sealed partial class CoreMod
         if (s == null) return;
         if (!s.Gear || !WoodMatchHandsAvailable() || (!WoodMatchGripHeld(s.Holder) && (!s.Inventory || s.LatchedBox))
             || (s.Sequence.Phase == MatchPhase.Open ? s.Holder.HeldItem != s.Gear
-                : (!WoodMatchGripHeld(s.Picker) && (!s.Inventory || s.LatchedStick)) || s.Picker.NativeEquippedItem != s.Gear))
+                : s.Picker.NativeEquippedItem != s.Gear))
         {
             ClearPhysicalWoodMatches();
             return;
@@ -519,7 +605,20 @@ public sealed partial class CoreMod
             ClearPhysicalWoodMatches();
             return;
         }
-        s.Box.SetPositionAndRotation(hand.TransformPoint(s.HolderPosition), hand.rotation * s.HolderRotation);
+        if(s.Box.parent!=hand){
+            s.Box.SetParent(hand,true);
+            s.Box.SetLocalPositionAndRotation(s.HolderPosition,s.HolderRotation);
+        }
+        // Build the picker once, before extraction rather than on its input edge.
+        if(s.Sequence.Phase==MatchPhase.Open && !s.Warm){
+            s.Warm=true;
+            var free=_motionHandVisuals.FirstOrDefault(v=>v.Right==s.Picker.Right);
+            if(free?.SkinSource!=null && !free.ArticulatedAttempted && free.HandObject){
+                try{ free.Articulated=BuildP5ArticulatedHandSkin(free);free.ArticulatedAttempted=free.Articulated!=null; }
+                catch(Exception e){LoggerInstance.Warning($"Match hand warmup skipped: {e.GetType().Name}");}
+            }
+        }
+        if(s.OriginalBoxRenderer && s.Holder.HeldItem==s.Shell)s.OriginalBoxRenderer.forceRenderingOff=true;
         if (s.Paper && s.Sequence.Phase == MatchPhase.Open && Vector3.Dot(s.Box.up, Vector3.up) < 0f)
         {
             ClearPhysicalWoodMatches();
@@ -527,7 +626,7 @@ public sealed partial class CoreMod
         }
         if(s.Sequence.Phase==MatchPhase.Burning){
             if(!s.Gear.m_MatchesItem.IsBurning()){ClearPhysicalWoodMatches();return;}
-            if(WoodMatchTip(s,s.Picker,out var tip))s.Picker.NativeWoodMatchFx?.AtTip(tip);
+            if(WoodMatchTip(s,s.Picker,out var tip))s.Picker.NativeWoodMatchFx?.AtTip(tip,_xrWorldCamera?.transform);
             var velocity=s.Picker.Right?_rightControllerLinearVelocity:_leftControllerLinearVelocity;
             float now=Time.unscaledTime;
             if(velocity.sqrMagnitude>2.25f){
@@ -546,7 +645,8 @@ public sealed partial class CoreMod
                 Quaternion.AngleAxis(opened?115f:0f,Vector3.forward),Time.unscaledDeltaTime*460f);
             float angle=Quaternion.Angle(s.Cover.localRotation,Quaternion.identity);
             s.Drawer.gameObject.SetActive(opened && angle>=22f);
-            if(!opened && angle<1f){s.Cover.gameObject.SetActive(false);CheckWoodMatchStrike(s);}
+            if(!opened && angle<1f)s.Cover.gameObject.SetActive(false);
+            if(s.Sequence.Phase==MatchPhase.Held)CheckWoodMatchStrike(s);
             return;
         }
         if (((s.Sequence.Phase == MatchPhase.Open && (!s.ManualTray || s.TrayTarget>0f)) || s.ReturnOpen) && s.BoxFilter.sharedMesh != s.OpenSleeve)
@@ -562,11 +662,17 @@ public sealed partial class CoreMod
             s.BoxFilter.sharedMesh = s.ClosedSleeve;
             s.Drawer.gameObject.SetActive(false);
         }
-        if (s.Sequence.Phase == MatchPhase.Held && (s.ManualTray || (!s.ReturnOpen && position <= .001f))) CheckWoodMatchStrike(s);
+        if (s.Sequence.Phase == MatchPhase.Held) CheckWoodMatchStrike(s);
     }
 
     private void CheckWoodMatchStrike(WoodMatchSession s)
     {
+        // The last presentation pass can have placed the tip on the striker.
+        // Remove that displacement only if the hand has not already been reposed.
+        var visual=s.Picker.NativeWeaponTransform;
+        if(s.Applied && visual && (visual.position-s.AppliedAt).sqrMagnitude<1e-10f)
+            visual.position-=s.Constraint;
+        s.Applied=false;
         bool hasTip = WoodMatchTip(s, s.Picker, out var tip);
         var local = hasTip ? s.Box.InverseTransformPoint(tip) : new Vector3(float.NaN, 0, 0);
         var bounds = s.SleeveBounds;
@@ -574,12 +680,39 @@ public sealed partial class CoreMod
         float face = side < 0 ? bounds.min.z : bounds.max.z;
         var metres = WoodMatchDrawerLayout.ToStriker(ToNumerics(local), side, face, bounds.center.x, ToNumerics(s.Box.lossyScale));
         if(s.Paper)metres.Y=(local.y-bounds.center.y)*s.Box.lossyScale.y;
-        // Both models have moved to their rendered poses before testing the contact.
-        // Include the finite head radius and a small tracked-contact allowance.
-        // Leave the velocity and direction requirements in StrikeGesture.
-        metres.Y=MathF.CopySign(Mathf.Max(0,Mathf.Abs(metres.Y)-.006f),metres.Y);
-        metres.Z=MathF.CopySign(Mathf.Max(0,Mathf.Abs(metres.Z)-.006f),metres.Z);
-        if (!s.Sequence.UpdateStrike(s.BoxId, s.Picker.Right, metres, Time.unscaledTime, true, true, true, side)) return;
+        // Keep the original paper booklet's wider folding surface.
+        // The narrow printed stripe is contacted by a finite head. Project
+        // small penetrations back to its face. A free sweep in mid-air,
+        // through a short end or over the lid never counts.
+        s.Constraint=Vector3.zero;
+        if(hasTip){
+            s.LastHead=s.Picker.NativeWeaponTransform.InverseTransformPoint(tip);
+            s.HasHead=true;
+        }
+        float extent=s.Paper?.035f:.041f;
+        float halfHeight=s.Paper?.009f:.011f;
+        if(hasTip && Math.Abs(metres.X)<=extent+.003f && Math.Abs(metres.Y)<=halfHeight &&
+            metres.Z>=-.018f && metres.Z<=.005f && (s.ContactSide==0 || s.ContactSide==side)){
+            s.ContactSide=side;
+            var target=local;
+            target.z=face+side*.0018f/Mathf.Max(.001f,s.Box.lossyScale.z);
+            float dy=Mathf.Clamp(metres.Y,-.0039f,.0039f);
+            target.y+=(dy-metres.Y)/Mathf.Max(.001f,s.Box.lossyScale.y);
+            s.Constraint=s.Box.TransformPoint(target)-tip;
+            s.Project(visual);
+            metres.Y=dy;
+            metres.Z=.0018f;
+        }else{
+            s.ContactSide=0;
+            if(hasTip && (metres.Z<-.018f || Mathf.Abs(metres.Y)>halfHeight))
+                metres.Z=float.NaN;
+        }
+        bool contact = s.Sequence.InContact;
+        if (!s.Sequence.UpdateStrike(s.BoxId, s.Picker.Right, metres, Time.unscaledTime, true, true, true, side))
+        {
+            if (!contact && s.Sequence.InContact) PulseControllerHaptics(s.Picker.Right, .12f, .026f);
+            return;
+        }
 
         var matches = s.Gear.m_MatchesItem;
         var player = GameManager.GetPlayerManagerComponent();
@@ -589,6 +722,7 @@ public sealed partial class CoreMod
             return;
         }
         int previousUnits = s.Gear.m_StackableItem.m_Units;
+        s.Constraint=Vector3.zero;
         matches.Ignite();
         bool burning = matches.IsBurning();
         // Ignite owns the native split and replaces the equipped stack component.
@@ -665,6 +799,8 @@ public sealed partial class CoreMod
         if (s == null) return;
         _woodMatch = null;
         if (s.OriginalBoxRenderer != null) s.OriginalBoxRenderer.forceRenderingOff = s.OriginalBoxHidden;
+        if(s.BoxGrip!=null && s.BoxGrip.Attachment==s.Box && s.Shell && s.Holder.HeldItem==s.Shell)
+            s.BoxGrip.Attachment=s.PriorAttachment;
         if (s.Box != null) UnityEngine.Object.Destroy(s.Box.gameObject);
         if (s.OpenSleeve != null) UnityEngine.Object.Destroy(s.OpenSleeve);
         if (s.DrawerMesh != null) UnityEngine.Object.Destroy(s.DrawerMesh);

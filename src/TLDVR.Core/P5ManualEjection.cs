@@ -10,7 +10,7 @@ public sealed partial class CoreMod
         if(s.Type!=GunType.Revolver||s.ExtractorAttempted)return;
         s.ExtractorAttempted=true;
         _p5EjectionReady=s.Gear.m_GunItem.m_CasingData?.PrefabReference!=null;
-        var part=s.Root.GetComponentsInChildren<MeshFilter>(true).SingleOrDefault(f=>f.name.EndsWith("ejectorRod_geo",StringComparison.Ordinal));
+        var part=s.Root.GetComponentsInChildren<MeshFilter>(true).SingleOrDefault(f=>RevolverParts.Extractor(f.name,RevolverParts.Variant(s.Gear.name)));
         if(part?.sharedMesh?.isReadable!=true||s.Chambers?.Length!=6)return;
         var vertices=part.sharedMesh.vertices;var indices=part.sharedMesh.triangles;var triangles=new List<P5SupportTriangle>();
         for(int i=0;i+2<indices.Length;i+=3){

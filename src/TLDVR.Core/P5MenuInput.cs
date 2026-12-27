@@ -7,21 +7,188 @@ namespace TLDVR.Core;
 
 public sealed partial class CoreMod
 {
+    private static bool IsMatchPack(GearItem gear) =>
+        gear && gear.name is ("GEAR_WoodMatches" or "GEAR_PackMatches") &&
+        gear.m_StackableItem?.m_Units>0 && gear.m_MatchesItem?.IsBurning()==false;
+
+    private static int MatchPackUnits(GearItem gear) =>
+        IsMatchPack(gear) ? gear.m_StackableItem.m_Units : 1;
+
+    private static bool CanUnpack(GearItem item) => IsMatchPack(item) ||
+        (item && item.name is ("GEAR_RecycledCan" or "GEAR_CookingPot") && CanScoop(item.m_CookingPotItem));
+
+    private GearItem pendingVessel;
+    private float pendingVesselUntil;
+    private static bool UseInventoryVessel(Panel_Inventory __instance)
+    {
+        var c=Instance;
+        if(c==null || !c._sessionFocused || c.viewOnly || c._titleActive || c._p5LoadingPresentationActive)return true;
+        try
+        {
+            var item=__instance.GetCurrentlySelectedItem()?.m_GearItem;
+            if(!CanUnpack(item) || !item.m_InPlayerInventory || item.m_CantDropItem || !c.P5OwnsInventoryGear(item))return true;
+            if(c.pendingVessel && Time.unscaledTime<c.pendingVesselUntil)return false;
+            if(!c.CanReceiveVessel(true) && !c.CanReceiveVessel(false))return true;
+            __instance.ExitInterface(false);
+            c.pendingVessel=item;
+            c.pendingVesselUntil=Time.unscaledTime+1.5f;
+            GameAudioManager.PlayGUIButtonClick();
+            return false;
+        }
+        catch {return !c.pendingVessel;}
+    }
+
+    private bool CanReceiveVessel(bool right)
+    {
+        var hand=right?_rightPhysicalGrab:_leftPhysicalGrab;
+        return hand!=null && !HandOwnsItem(hand) && (right?_rightControllerTracked:_leftControllerTracked)
+            && (right?_rightControllerAnchor:_leftControllerAnchor);
+    }
+
+    private void DeliverInventoryVessel()
+    {
+        if(!pendingVessel || !_sessionFocused || _p5LoadingPresentationActive || _titleActive ||
+            Time.unscaledTime>pendingVesselUntil){pendingVessel=null;return;}
+        if(_menuWasOpen || IsGameObjectActive(_menuQuad) || _inspectModeActive)return;
+        var pm=GameManager.GetPlayerManagerComponent();
+        if(!pm || pm.GetControlMode()!=PlayerControlMode.Normal || _p5SlotPendingHand!=null)return;
+        var item=pendingVessel;
+        pendingVessel=null;
+        if(!item.m_InPlayerInventory || !P5OwnsInventoryGear(item) || item.m_CantDropItem ||
+            !CanUnpack(item) || IsGearOwnedByEitherVrHand(item))return;
+        bool right=CanReceiveVessel(true) && (!IsMatchPack(item) || !CanReceiveVessel(false));
+        if(!right && !CanReceiveVessel(false))return;
+        var anchor=right?_rightControllerAnchor:_leftControllerAnchor;
+        var hand=right?_rightPhysicalGrab:_leftPhysicalGrab;
+        var live=item.Drop(MatchPackUnits(item),playSound:false,stickToFeet:false,force:false);
+        if(!live || live.m_InPlayerInventory)return;
+        try
+        {
+            live.InitializeInteraction();
+            live.transform.position=anchor.position;
+            BeginPhysicalGrab(hand,anchor,live,suppressItemInfoPresentation:true);
+            if(hand.HeldItem==live)
+            {
+                hand.WaitForRecoveryGrip=!(right?_rightGripButton:_leftGripButton).Held;
+                hand.GripIntentUntil=0;
+                // Use delivers the closed pack. Only a physical trigger can open it.
+
+            }
+        }
+        finally
+        {
+            if(live && hand.HeldItem!=live && !live.m_InPlayerInventory)
+                pm.ProcessPickupItemInteraction(live,forceEquip:false,forceEquipImmediate:true,skipAudio:true);
+        }
+    }
+
     private bool _p5MenuInputInstalled;
     private bool _p5MenuInputInstallAttempted;
     private bool _p5MenuPointerValid;
     private Vector2 _p5MenuPointerPixels;
+    private MenuPressAnchor _menuAnchor;
+    private SliderFeedback _sliderFeedback;
+
+    private static bool AllowSliderFeedback()
+    {
+        var core=Instance;
+        return core==null || core._sliderFeedback.Allow(core._controllerMenuMouseDown);
+    }
+
+    private void BeginSliderFeedback(GameObject target)
+    {
+        _sliderFeedback=default;
+        if(!target) return;
+        try {
+            _sliderFeedback.Active=target.GetComponentInParent<UISlider>() ||
+                target.GetComponentInParent<UIScrollBar>() || target.GetComponentInParent<ConsoleSlider>();
+        } catch { } // Optional feedback must never interrupt the press.
+    }
     private int _p5MenuMouseFrame = -1;
     private bool _p5MenuInputFaultLogged;
     private bool _p5MenuRequiresNeutral;
     private volatile bool _p5MenuFocusResetPending;
     private GameObject _p5MenuOwnedPressedWidget;
     private float _p5MenuOwnedPressTime;
+    // The title and gameplay share NGUI mouse 0. If the desktop press began
+    // before VR took over ProcessMouse, its physical release can be missed.
+    // Wait for a stable, physically released press and cancel at no target.
+    private GameObject staleMenuWidget;
+    private float staleMenuTime;
+    private int staleMenuFrame;
+    private bool cancellingMenuPress;
+
+    private bool MenuPointerBusy(UICamera.MouseOrTouch mouse)
+    {
+        if (mouse == null || !mouse.pressed) { staleMenuWidget=null; return false; }
+        if (cancellingMenuPress || _controllerMenuMouseDown || !P5MenuHasFocus() ||
+            !IsGameObjectActive(_menuQuad) || Input.GetMouseButton(0) || Input.GetMouseButtonDown(0))
+        {
+            staleMenuWidget=null;
+            return true;
+        }
+        int frame=Time.frameCount;
+        if (mouse.pressed!=staleMenuWidget || mouse.pressTime!=staleMenuTime || frame-staleMenuFrame>8)
+        {
+            staleMenuWidget=mouse.pressed;
+            staleMenuTime=mouse.pressTime;
+            staleMenuFrame=frame;
+            return true;
+        }
+        var camera=UICamera.eventHandler;
+        if (frame-staleMenuFrame<2 || !camera) return true;
+        var widget=staleMenuWidget;
+        float stamp=staleMenuTime;
+        staleMenuWidget=null;
+        var touch=UICamera.currentTouch;
+        int id=UICamera.currentTouchID;
+        var key=UICamera.currentKey;
+        var cam=UICamera.currentCamera;
+        var handler=UICamera.current;
+        cancellingMenuPress=true;
+        try
+        {
+            UICamera.current=camera;
+            UICamera.currentTouch=mouse;
+            UICamera.currentTouchID=-1;
+            UICamera.currentKey=KeyCode.Mouse0;
+            if(mouse.pressedCam)UICamera.currentCamera=mouse.pressedCam;
+            mouse.clickNotification=UICamera.ClickNotification.None;
+            mouse.current=null;
+            mouse.delta=Vector2.zero;
+            UICamera.hoveredObject=null;
+            camera.ProcessTouch(false,true);
+            // Certain panels retire before ProcessRelease clears the touch.
+            // Never clear a replacement press created during the callback.
+            if (mouse.pressed==widget && mouse.pressTime==stamp)
+            {
+                mouse.pressed=null;
+                mouse.dragged=null;
+                mouse.dragStarted=false;
+                mouse.pressStarted=false;
+            }
+            if(!mouse.pressed)SupportNote("menu: released stale pointer");
+        }
+        finally
+        {
+            UICamera.currentTouch=touch;
+            UICamera.currentTouchID=id;
+            UICamera.currentKey=key;
+            UICamera.currentCamera=cam;
+            UICamera.current=handler;
+            cancellingMenuPress=false;
+        }
+        return mouse.pressed!=null;
+    }
+
     private void ResetP5MenuInputForFocus()
     {
         _p5MenuRequiresNeutral=true;
         try{ReleaseP5MenuMouse();}catch{_controllerMenuMouseDown=false;_p5MenuOwnedPressedWidget=null;}
         _p5MenuPointerValid=false;_p5MenuMouseFrame=-1;
+        ResetMenuPointerSmoothing();
+        _nextMenuStateCheckAt=0f;
+        _nextCaptureCheck=0f;
     }
 
     private void InstallP5MenuInput()
@@ -36,6 +203,18 @@ public sealed partial class CoreMod
         _harmony.Patch(method, prefix: new HarmonyMethod(prefix));
         _p5MenuInputInstalled = true;
         InstallRadialPointer();
+        foreach (var name in new[] {nameof(GameAudioManager.PlayGUISlider),nameof(GameAudioManager.PlayGUIScroll),
+                                   nameof(GameAudioManager.PlayGUIButtonClick)})
+        {
+            try {
+                var sound = AccessTools.Method(typeof(GameAudioManager), name, Type.EmptyTypes);
+                if(sound!=null) _harmony.Patch(sound, prefix:new HarmonyMethod(typeof(CoreMod),nameof(AllowSliderFeedback)));
+            } catch (Exception e) { LoggerInstance.Warning("Slider feedback unavailable: "+e.Message); }
+        }
+        try{
+            _harmony.Patch(AccessTools.Method(typeof(Panel_Inventory),nameof(Panel_Inventory.OnEquip),Type.EmptyTypes),
+                prefix:new HarmonyMethod(typeof(CoreMod),nameof(UseInventoryVessel)));
+        }catch(Exception e){LoggerInstance.Warning("Inventory vessel interaction unavailable: "+e.Message);}
         try{
             _harmony.Patch(AccessTools.Method(typeof(Panel_Inventory),nameof(Panel_Inventory.OnBack)),
                 prefix:new HarmonyMethod(typeof(CoreMod),nameof(InventoryBackWhileConsuming)));
@@ -178,7 +357,7 @@ public sealed partial class CoreMod
     {
         var c = Instance;
         if (c?._sessionStarted != true || !IsGameObjectActive(c._menuQuad)) return true;
-        if (c.HandRadialOwnsOverlay) return false;
+        if (c.cancellingMenuPress || c.HandRadialOwnsOverlay) return false;
         try
         {
             // Native ProcessMouse is the event-handler gate. Other NGUI cameras
@@ -190,6 +369,9 @@ public sealed partial class CoreMod
                 c.TitleAim();
                 if (!c._titleTracked && !c._controllerMenuMouseDown) return !c.vrOpen;
             }
+            else c.SampleMotionControllerInput();
+            // The options overlay owns its own hit test. It has no NGUI colliders.
+            if (c.vrOpen && !c._controllerMenuMouseDown) return false;
             c.ProcessP5MenuMouse(__instance);
             return false;
         }
@@ -329,8 +511,7 @@ public sealed partial class CoreMod
         bool pointerPressed=_titleActive ? _titlePressed : (_rightTriggerPressedThisFrame || _rightPrimaryButton.PressedThisFrame);
         if(_p5MenuRequiresNeutral && !pointerHeld)_p5MenuRequiresNeutral=false;
         var valid = !forceRelease && !_p5MenuRequiresNeutral && _p5MenuPointerValid && P5MenuHasFocus();
-        if(!forceRelease && !_controllerMenuMouseDown && mouse.pressed==null &&
-           VrAction(valid,pointerPressed && pointerHeld,pointerHeld))return;
+        if (vrOpen) valid=false; // finish a previous native press without a click
         bool touchGrip = _choiceShown && ((_choiceTouch < 0 && _leftGripButton.Held)||(_choiceTouch > 0 && _rightGripButton.Held));
         bool touchEdge = _choiceShown && ((_choiceTouch < 0 && _leftGripButton.PressedThisFrame)||(_choiceTouch > 0 && _rightGripButton.PressedThisFrame));
         var held = valid && (_choiceShown ? touchGrip : pointerHeld);
@@ -338,8 +519,14 @@ public sealed partial class CoreMod
             && (_choiceShown ? touchEdge : pointerPressed)
             && _p5MouthAttemptFrame != Time.frameCount;
         var released = _controllerMenuMouseDown && !held;
-        if (mouse.pressed != null && !ownsPress)
+        if((pointerPressed || touchEdge) && !vrOpen){
+            SupportNote(!valid? (forceRelease?"press blocked: forced release":_p5MenuRequiresNeutral?"press blocked: awaiting neutral":
+                !_p5MenuPointerValid?"press blocked: ray off panel":"press blocked: no focus"):
+                !pressed?"press blocked: busy or gated":"press: ray ready");
+        }
+        if (!ownsPress && MenuPointerBusy(mouse))
         {
+            if(pointerPressed || touchEdge)SupportNote("press blocked: other pointer");
             // NGUI shares this pointer across input sources. Even a hover tick
             // writes the current target of an in-progress native drag.
             if (_controllerMenuMouseDown || pointerHeld)
@@ -365,14 +552,24 @@ public sealed partial class CoreMod
             {
                 mouse.lastPos = oldPosition;
                 mouse.pos = _p5MenuPointerPixels;
-                mouse.delta = mouse.pos - oldPosition;
+                if (!_choiceShown && (pressed || ownsPress)) {
+                    var p=mouse.pos;
+                    _menuAnchor.Filter(pressed,Screen.height,ref p.x,ref p.y,pressed && !_titleActive && _rightPrimaryButton.PressedThisFrame);
+                    mouse.pos=p;
+                }
+                mouse.delta = pressed ? Vector2.zero : mouse.pos - oldPosition;
                 UICamera.lastTouchPosition = mouse.pos;
                 if (!UICamera.Raycast(new Vector3(mouse.pos.x, mouse.pos.y, 0f)))
                     UICamera.hoveredObject = null;
                 mouse.current = UICamera.hoveredObject;
+                if(pressed && !_titleActive && !_choiceShown && ClickMealBack(mouse.current,mouse.pos)){
+                    _p5MenuRequiresNeutral=true;
+                    return;
+                }
                 if (pressed && !_titleActive && !_choiceShown && mouse.current == null
-                    && _rightTriggerPressedThisFrame && TrySelectVrRecipe(mouse.pos))
+                    && pointerPressed && TrySelectVrRecipe(mouse.pos))
                 {
+                    SupportNote("crafting selection handled");
                     _p5MenuRequiresNeutral = true;
                     return;
                 }
@@ -403,15 +600,31 @@ public sealed partial class CoreMod
                 }
                 mouse.pressedCam = UICamera.currentCamera;
                 mouse.pressTime = Time.unscaledTime;
+                BeginSliderFeedback(mouse.current);
             }
             else if (mouse.pressed != null && mouse.pressedCam != null)
                 UICamera.currentCamera = mouse.pressedCam;
-            camera.ProcessTouch(pressed, released);
+            // NGUI can clear the pending click when its tooltip timer
+            // expires. Only an unchanged enabled menu button under this
+            // exact press may commit. Never synthesize a second click.
+            if(released && ownsPress && valid && !_choiceShown && !mouse.dragStarted &&
+               _menuAnchor.Stationary && mouse.current && mouse.current==mouse.pressed &&
+               mouse.current.GetComponentInParent<UIButton>() is {} button && button &&
+               button.isEnabled && mouse.current.GetComponentInParent<BasicMenu>())
+                mouse.clickNotification=UICamera.ClickNotification.Always;
+            _sliderFeedback.Dispatching=pressed;
+            try { camera.ProcessTouch(pressed, released); }
+            finally {
+                _sliderFeedback.Dispatching=false;
+                if(released) _sliderFeedback.Active=false;
+            }
             if (pressed)
             {
+                SupportNote(mouse.pressed==null?"native press: no widget":"native press: widget");
                 _p5MenuOwnedPressedWidget = mouse.pressed;
                 _p5MenuOwnedPressTime = mouse.pressTime;
             }
+            if(released)SupportNote(valid?"native release dispatched":"native release cancelled");
             if(released)_p5MenuOwnedPressedWidget=null;
             mouse.last = mouse.current;
             _controllerMenuMouseDown = held && (_controllerMenuMouseDown || pressed);

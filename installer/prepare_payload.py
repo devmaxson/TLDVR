@@ -24,7 +24,8 @@ def build_payload(core, diagnostics, runtime_data, version, out):
         observer = Path(folder) / 'SessionLog.exe'
         subprocess.run([str(csc), '/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/debug-',
                         '/r:System.Web.Extensions.dll', '/out:'+str(observer),
-                        str(REPO/'src/TLDVR.SessionLog/SessionLog.cs')], check=True)
+                        str(REPO/'src/TLDVR.SessionLog/SessionLog.cs'),
+                        str(REPO/'src/TLDVR.Core/SupportBuffer.cs')], check=True)
         files = {'UserLibs/'+name: runtime_data/'Managed'/name for name in MANAGED}
         files.update({'Mods/TLDVR.Core.dll': core, 'Mods/TLDVR.Diagnostics.dll': diagnostics,
                       'TLDVR/SessionLog.exe': observer, 'TLDVR/LICENSE': REPO/'LICENSE',
