@@ -4,6 +4,8 @@ The Long Dark, now in VR!
 
 TLDVR is a free, unofficial PC VR mod for The Long Dark (Survival Mode) by **devmaxson**, with motion-controlled hands, physical item interactions, full-body presence and VR menus.
 
+**[Join my Discord](https://discord.gg/KzWw8BFdrS)** for updates on TLDVR and my other VR mods.
+
 ## Download
 
 [Download TLDVR](https://github.com/devmaxson/TLDVR/releases) · [Controls](#controls) · [Bugs and feedback](#bugs-and-feedback)
