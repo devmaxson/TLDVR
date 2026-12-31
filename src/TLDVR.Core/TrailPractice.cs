@@ -8,11 +8,18 @@ public sealed partial class CoreMod
     // SceneManager.IsLoading. Never call AddAllToInventory ahead of the game.
     private bool guideWaiting, fieldGuide;
     private string practiceSlot;
+    private bool awaitingWorld;
     private float practiceSeconds,fieldAge,inventoryWait;
     private int fieldIndex;
+    private TrailProgress equipment;
+    private void PracticeCompleted(int topic){
+        if(practiceSlot!=null)equipment.Record(topic);
+    }
     private void StartPractice(){
         practiceSlot=SaveGameSystem.GetCurrentSaveName();
         if(string.IsNullOrEmpty(practiceSlot))return;
+        equipment=default;
+        awaitingWorld=true;
         practiceSeconds=120;
         inventoryWait=0;
         fieldIndex=0;
@@ -29,6 +36,7 @@ public sealed partial class CoreMod
     private void StopPractice(){
         FinishEquipment();
         practiceSlot=null;
+        awaitingWorld=false;
         lesson=default;lastLesson=default;
         RemoveLessonNotice();
         EndFind();
@@ -37,12 +45,20 @@ public sealed partial class CoreMod
 
     private void UpdateEquipment(){
         if(practiceSlot==null)return;
-        if(!PackAvailable || !Application.isFocused){
+        if(!PackAvailable || !Application.isFocused || _handRadialSide!=0){
             if(fieldGuide && guideRoot)guideRoot.SetActive(false);
             return;
         }
         float dt=Mathf.Min(.10f,Time.unscaledDeltaTime);
         if((practiceSeconds-=dt)<=0){EndPractice();return;}
+        // Panel_Loading.IsEnabled() can become false well before the native
+        // fade is over. Keep the first hint and its timer out of that fade.
+        if(awaitingWorld){
+            if((_p5LoadingPanel && _p5LoadingPanel.gameObject.activeInHierarchy) ||
+               (CameraFade.IsFading && CameraFade.CurrentAlpha>.05f))return;
+            if(SaveGameSystem.GetCurrentSaveName()!=practiceSlot){EndPractice();return;}
+            awaitingWorld=false;
+        }
         if(!guideWaiting && !fieldGuide)return;
         if(guideWaiting){
             // Wait for playable time, independently of input, font binding and
@@ -65,17 +81,20 @@ public sealed partial class CoreMod
             fieldAge=0;
         }
         if(!fieldGuide)return;
-        // New actions dismiss the cards. The held loading-screen trigger
-        // belongs to the previous input context and must not suppress them.
-        if(satchel!=null || _leftGripButton.PressedThisFrame || _rightGripButton.PressedThisFrame ||
-           _leftTriggerPressedThisFrame || _rightTriggerPressedThisFrame){
-            FinishEquipment();return;
+        // A successful action can arrive between two Update calls, or while
+        // the pack is open. Pause the card, but keep the pack lesson alive.
+        if(satchel!=null || lesson.Current is PackLesson.Stage.Return or PackLesson.Stage.Close or PackLesson.Stage.Done){
+            if(guideRoot)guideRoot.SetActive(false);
+            return;
         }
         var eye=_xrWorldCamera.transform;
+        if(fieldAge>0 && equipment.Done(guidePages.Topic)){
+            LoggerInstance.Msg("Survival practice completed "+guidePages.Topic);
+            fieldAge=0;
+        }
         if(fieldAge==0){
-            if(fieldIndex>=guidePages.Length-1){FinishEquipment();return;}
             if(SaveGameSystem.GetCurrentSaveName()!=practiceSlot){EndPractice();return;}
-            guidePages.SelectGear(fieldIndex++);
+            if(!equipment.SelectNext(ref guidePages,ref fieldIndex)){FinishEquipment();return;}
             LoggerInstance.Msg("Survival starting equipment hint "+guidePages.Topic+" illustrated="+(guideRoot!=null));
             if(!guideRoot){
                 EnqueueP5Notice(new P5HudNotice{Text=TrailText.For(Localization.Language)[12+guidePages.Topic],
@@ -94,6 +113,7 @@ public sealed partial class CoreMod
             guideSign.alpha=guideHeading.alpha=guideBody.alpha=fade;
             AnimateGuide(fieldAge);
         }
+        if(guidePages.Topic==5 && wrap.Active && !wrap.Completed)return;
         fieldAge+=dt;
         if(fieldAge>=6.4f)fieldAge=0;
     }

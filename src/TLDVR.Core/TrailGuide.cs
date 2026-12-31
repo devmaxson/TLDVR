@@ -66,6 +66,8 @@ public sealed partial class CoreMod
             return;
         }
         shownPage=page;
+        rehearsal=default;
+        foreach(var icon in spokes)if(icon)icon.alpha=0;
         for(int i=0;i<2;i++)keyColumns[i]=KeyColumn(i==1);
         foreach(var part in figure)if(part)part.alpha=0;
         guideMotion.transform.localScale=Vector3.one;
@@ -157,7 +159,7 @@ public sealed partial class CoreMod
         guideBody=Words(card,"Instructions",38,152,109,snow);
         guideLeft=Words(card,"Previous",31,-202,64,amber);guideLeft.width=487;
         guideFooter=Words(card,"Controls",31,-202,64,amber);guideFooter.width=487;
-        guideKey=Words(card,"Wheel key",60,-86,120,amber);
+        guideKey=Words(card,"Wheel key",60,-86,104,amber);guideKey.width=290;
         guideDisc=Picture(card,"Wheel button",130,130,-86,6);
         guideMotion=Picture(card,"Movement",284,284,-106,6);
         for(int i=0;i<2;i++){
@@ -212,7 +214,7 @@ public sealed partial class CoreMod
             if(ready && !guideRoot)CreateTrailGuide(panel);
             if(!guideRoot)return;
             guideRoot.SetActive(ready);
-            if(!ready){guidePages.Step(false,false,false,Time.frameCount);return;}
+            if(!ready){rehearsal=default;guidePages.Step(false,false,false,Time.frameCount);return;}
             SampleMotionControllerInput();
             bool left=_leftControllerTracked && _leftGripButton.Held;
             bool right=_rightControllerTracked && _rightGripButton.Held;
@@ -234,17 +236,28 @@ public sealed partial class CoreMod
                 guidePages.Step(false,false,false,Time.frameCount);
                 return;
             }
-            if(guidePages.Step(ready && _sessionFocused && (_leftControllerTracked || _rightControllerTracked),left,right,Time.frameCount)){
+            bool focused=_sessionFocused && (_leftControllerTracked || _rightControllerTracked);
+            var input=ReadRehearsal(focused,left,right,now);
+            bool pulseRight=input==TrailActions.Input.Next
+                ? guidePages.Topic==1?Mathf.Abs(_rightControllerStick.x)>=.4f:rehearsal.RightHand
+                :right;
+            if(input==TrailActions.Input.Next){left=false;right=true;}
+            if(input==TrailActions.Input.Back){left=true;right=false;}
+            if(input==TrailActions.Input.Wait){left=right=false;}
+            if(guidePages.Step(focused,left,right,Time.frameCount)){
                 guideOpening=false;
-                if(previousPage==0)ReadTrailInventory();
+                if(previousPage==0){
+                    if(practiceSlot!=null)EndPractice();
+                    ReadTrailInventory();
+                }
                 if(previousPage==guidePages.Length && right && guidePages.Index==0){
                     StartPractice();
                 }
                 guideCurtain.alpha=1;
                 SetTrailText();
-                if(guideClosing>=0){guideCue.alpha=0;return;}
-                PulseControllerHaptics(right,.12f,.025f);
-                LoggerInstance.Msg("Survival guide step "+guidePages.Index);
+                if(guideClosing>=0){rehearsal=default;guideCue.alpha=0;return;}
+                PulseControllerHaptics(pulseRight,.12f,.025f);
+                LoggerInstance.Msg($"Survival guide step {guidePages.Index} input={input}");
             }
             float age=now-guideChange;
             // The native quote remains below the black tutorial card. Fading
@@ -270,11 +283,11 @@ public sealed partial class CoreMod
         float arc=Mathf.PI*t;
         float pulse=.84f-.16f*Mathf.Cos(phase*5.15f);
         if(shownPage==11){
-            guideKey.alpha=guideDisc.alpha=guideSign.alpha*pulse;
-            KeyCue(0,1,0);KeyCue(1,1,0);
+            PaintWheel(guideSign.alpha,pulse);
             return;
         }
         bool release=Mathf.Repeat(Mathf.Max(0,age-.13f),6.1f)>3.05f;
+        if(shownPage==7 && release)t=1-t;
         if(shownPage is 4 or 9 or 10){
             int id=shownPage switch{
                 4=>release?11:4,10=>release?14:10,
@@ -302,11 +315,10 @@ public sealed partial class CoreMod
         };
         // Draw and return are one continuous cycle. Stop at each end
         // before reversing, so the wrist never resets in a single frame.
-        if(shownPage==7 && release)t=1-t;
         var highlight=shownPage switch {1=>4,3 or 7=>2,_=>1};
         var a=guideSign.alpha;
-        KeyCue(0,shownPage==0?2:highlight,shownPage==9?0:a);
-        KeyCue(1,shownPage==0?1:highlight,shownPage is 4 or 10?0:a);
+        KeyCue(0,shownPage==0?2:highlight,shownPage==9?(fieldGuide?0:.62f*a):a);
+        KeyCue(1,shownPage==0?1:highlight,shownPage is 4 or 10?(fieldGuide?0:.62f*a):a);
         var layer=guideMotion.transform;
         layer.localPosition=new Vector3((x-530)*.89f,-106+(216-y)*.89f,0);
         layer.localRotation=Quaternion.Euler(0,0,tilt);
@@ -321,6 +333,10 @@ public sealed partial class CoreMod
     {
         if(enlarged){enlarged.localScale=nativeSize;enlarged=null;}
         guideUntil=0;guideSlot=null;guideOwner=null;guidePages=default;
+        rehearsal=default;
+        Array.Clear(spokes,0,spokes.Length);
+        if(dotInk)Object.Destroy(dotInk);
+        dotInk=null;
         ReleaseIllustrations();
         if(guideRoot){guideRoot.SetActive(false);Object.Destroy(guideRoot);}
         guideRoot=null;guidePage=null;fieldGuide=false;

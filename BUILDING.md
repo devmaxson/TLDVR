@@ -36,13 +36,13 @@ The verified 0.9.2 archive has SHA-256 `ef754178924c585663e16efe1747266aa2c9031e
 
 ## Setup
 
-The verified 0.9.2 payload ZIP has SHA-256 `aa32af4250fe0ec8a442d0d87918b39659dc98347839b037ab533f4c5ebcf6a8`. The 0.9.3 setup reuses its unchanged SessionLog executable after checking both source files and the executable. Extract the embedded ZIP from the public 0.9.2 setup for a matching build.
+The verified 0.9.2 payload ZIP has SHA-256 `aa32af4250fe0ec8a442d0d87918b39659dc98347839b037ab533f4c5ebcf6a8`. The 0.9.4 setup reuses its unchanged SessionLog executable after checking both source files and the executable. Extract the embedded ZIP from the public 0.9.2 setup for a matching build.
 
 Prepare the player payload from the local builds, then build the single setup executable.
 
 ```powershell
-python installer/prepare_payload.py --core "<TLDVR.Core.dll>" --diagnostics "<TLDVR.Diagnostics.dll>" --runtime-data "<TLDVRRuntime_Data>" --version 0.9.3 --prior-payload "<verified-0.9.2-payload.zip>" --out "<player-payload.zip>"
-python installer/build_setup.py --payload "<player-payload.zip>" --loader-archive "<official-MelonLoader.x64.zip>" --asset-hash ef754178924c585663e16efe1747266aa2c9031ea3dc83639fd1af042cdf8a9a --game-hash 508ceb989830e4d4dc38ece5c1167e18a0d6b600ce13af20d246f70802fcf0a5 --version 0.9.3 --history "<verified-previous-builds.json>" --out "<output-directory>"
+python installer/prepare_payload.py --core "<TLDVR.Core.dll>" --diagnostics "<TLDVR.Diagnostics.dll>" --runtime-data "<TLDVRRuntime_Data>" --version 0.9.4 --prior-payload "<verified-0.9.2-payload.zip>" --out "<player-payload.zip>"
+python installer/build_setup.py --payload "<player-payload.zip>" --loader-archive "<official-MelonLoader.x64.zip>" --asset-hash ef754178924c585663e16efe1747266aa2c9031ea3dc83639fd1af042cdf8a9a --game-hash 508ceb989830e4d4dc38ece5c1167e18a0d6b600ce13af20d246f70802fcf0a5 --version 0.9.4 --history "<verified-previous-builds.json>" --out "<output-directory>"
 ```
 
 The installer embeds the mod binaries and authoring recipes. MelonLoader and the native OpenXR libraries are fetched from official upstream releases. Setup checks the game build, downloads, recipes and locally produced assets before modifying the game. Install and uninstall use an installation receipt and restore original files. The first Steam launch initializes MelonLoader.

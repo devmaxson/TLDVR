@@ -71,7 +71,11 @@ The controls below use Quest button names. Your OpenXR bindings may be different
 
 **Learning the controls**
 
-When starting a new Survival game, squeeze either **Grip** at the loading screen to open the optional guide. Use the left grip to go back and the right grip to continue. Press **Trigger** at the opening prompt to skip the guide. The practice hints use items already in the world and stop after two minutes of play at the latest.
+When starting a new Survival game, squeeze either **Grip** at the loading screen to open the guide. Press **Trigger** at the opening prompt to skip it. Tap **Left Grip** to go back or **Right Grip** to move on.
+
+Try the controls as you go. Move a stick on the movement page or hold **Grip** on the pickup page. On the radial menu page, hold the button shown, move your left hand towards a dot and release. If you use **Stick**, tap the button, point the left stick at a dot and squeeze **Left Trigger**. This practice wheel won't use anything from your inventory.
+
+After you start playing, the guide checks your starting gear. Completing an exercise moves you on to the next hint. If you leave a hint alone, it fades on its own. Practice ends after two minutes of play at the latest.
 
 **Distance grab and backpack**
 

@@ -28,6 +28,8 @@ internal static class HandRadialSelection
     // TLD arm order starts with the four main axes, then the diagonal slots.
     private static readonly float[] Centres = { 90f, 0f, 180f, -90f, 135f, 45f, -135f, -45f };
 
+    internal static float Angle(int sector)=>Centres[sector];
+
     public static int FromDisplacement(float x, float y, int previous)
     {
         if (!float.IsFinite(x) || !float.IsFinite(y)) return -1;

@@ -64,7 +64,7 @@ public sealed partial class CoreMod
             if(image)image.alpha=0;
             fallback.alpha=alpha;
             if(alpha>0){
-                fallback.text=row==1?guideWords[47]:row==2?guideWords[48]:"";
+                fallback.text=row==1?guideWords[47]:row==2?guideWords[48]:slot==0?"↑ ↓":"← →";
                 fallback.transform.localPosition=new Vector3((slot==0?-1:1)*327,-111,0);
             }
             return;

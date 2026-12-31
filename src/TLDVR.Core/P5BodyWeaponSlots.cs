@@ -80,6 +80,7 @@ public sealed partial class CoreMod
                 if(!slot.Shoulder || (slot.LeftShoulder ? technicalStrap : !handTrial || viewOnly))continue;
                 if(!CanStoreAtSlot(slot,bow) || !AtSlot(slot,release,bow))continue;
                 AssignWeaponSlot(slot,bow);
+                if(slot.Shoulder && !slot.LeftShoulder)PracticeCompleted(9);
                 slot.Stores++;
                 return;
             }
@@ -331,6 +332,7 @@ public sealed partial class CoreMod
                 if(!P5OwnsInventoryGear(owned)||pm.m_ItemInHands==owned||SlotClip(owned)!=clip)
                     throw new InvalidOperationException("Native holster stow not committed; no secondary owner created");
                 AssignWeaponSlot(slot,owned);slot.Stores++;
+                if(slot.Shoulder && !slot.LeftShoulder)PracticeCompleted(9);
                 LoggerInstance.Msg($"P5-WEAPON-SLOTS native-stow type={slot.Type} gear={SafeInstanceId(owned)} hand={hand.Right} clip={clip}");
                 return true;
             }

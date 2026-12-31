@@ -14,7 +14,7 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.PostProcessing;
 using UnityEngine.XR;
 
-[assembly: MelonInfo(typeof(TLDVR.Core.CoreMod), "TLDVR.Core", "0.9.3", "devmaxson")]
+[assembly: MelonInfo(typeof(TLDVR.Core.CoreMod), "TLDVR.Core", "0.9.4", "devmaxson")]
 [assembly: MelonGame("Hinterland", "TheLongDark")]
 
 namespace TLDVR.Core;

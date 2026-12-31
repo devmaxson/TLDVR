@@ -20,7 +20,7 @@ public sealed partial class CoreMod
     {
         if(lessonFailed || viewOnly || practiceSlot==null)return;
         UpdateEquipment();
-        if(!PackAvailable || fieldGuide)return;
+        if(awaitingWorld || !PackAvailable || (fieldGuide && satchel==null && lesson.Current==PackLesson.Stage.Shoulder))return;
         if(lesson.Current==PackLesson.Stage.Inactive)return;
         var pack=satchel;
         bool open=pack is {Visible:true,Closing:false,Open:>=.86f};
@@ -31,6 +31,14 @@ public sealed partial class CoreMod
             holding=(a && lesson.Owns(a.GetInstanceID())) || (b && lesson.Owns(b.GetInstanceID()));
         }
         lesson.Tick(Time.unscaledDeltaTime,open,holding);
+        if(fieldGuide && lesson.Current==PackLesson.Stage.Shoulder){
+            // Opening then closing an empty hand must not stack the shoulder
+            // reminder on the resumed equipment lesson.
+            lastLesson=PackLesson.Stage.Inactive;
+            lessonOpen=false;
+            RemoveLessonNotice();
+            return;
+        }
         bool changed=lastLesson!=lesson.Current || open!=lessonOpen;
         bool repeat=!open && (lesson.Current==PackLesson.Stage.Shoulder || lesson.Current==PackLesson.Stage.Return);
         if(!changed && (!repeat || Time.unscaledTime<lessonNext || lessonReminders>=2))return;

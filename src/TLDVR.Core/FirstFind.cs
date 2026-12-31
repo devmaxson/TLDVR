@@ -79,7 +79,7 @@ public sealed partial class CoreMod
     }
     private void UpdateFind(){
         if(!firstPractice)return;
-        if(!Application.isFocused || fieldGuide || guideWaiting || satchel!=null || !_xrWorldCamera || !PackAvailable){
+        if(awaitingWorld || !Application.isFocused || fieldGuide || guideWaiting || satchel!=null || !_xrWorldCamera || !PackAvailable){
             if(firstHint?.Root)firstHint.Root.SetActive(false);
             return;
         }

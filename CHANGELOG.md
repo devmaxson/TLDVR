@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.4
+
+- The Survival tutorial now moves on when you practise a movement or complete a selection on the radial menu
+- The radial menu lesson shows both controllers alongside the button you use to open the wheel
+- You can practise hand or stick selection without using an item
+- The left trigger now confirms a stick selection without skipping the rest of the guide
+- Picking something up no longer dismisses all the hints for your starting gear
+- The guide skips equipment steps you have already completed
+
+### Known issues in 0.9.4
+
+- Opening the Journal can still freeze the image in your headset while the game keeps running. I would avoid the Journal for now
+- Thick gloves can hide where your fingers meet the ears or legs of a stunned animal
+- Some of the new interactions have only been tested in the simulator
+
 ## 0.9.3
 
 - Turn on **Distance grab** in VR Options to pull loose items into either hand. Point until the ring appears and hold **Grip**
