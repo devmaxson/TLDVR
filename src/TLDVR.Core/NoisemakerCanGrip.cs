@@ -83,7 +83,11 @@ public sealed partial class CoreMod
         string model = System.IO.Path.GetFileName(asset).ToLowerInvariant();
         if (!TrySodaCanGrip(model, hand.Right, out var stock))
         {
+#if WINTERMUTE
+            var bare = TLDVR.Core.WintermutePlayer.CurrentVoice == VoicePersona.Female
+#else
             var bare = PlayerManager.m_VoicePersona == VoicePersona.Female
+#endif
                 ? "fph_barehands_f.prefab" : "fph_barehands_m.prefab";
             if (!TrySodaCanGrip(bare, hand.Right, out stock))
                 return false;

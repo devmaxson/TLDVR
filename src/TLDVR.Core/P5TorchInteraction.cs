@@ -72,7 +72,15 @@ public sealed partial class CoreMod
     private int _tipSurface,_tipGear;
     private bool _torchProbeFault;
     private TorchItem physicalTorchIgnition;
+    private TorchContact torchDwell;
     private bool startingPhysicalTorch;
+    private void ResetTorchContact()
+    {
+        startingPhysicalTorch=false;
+        physicalTorchIgnition=physicalTorchContact=null;
+        torchDwell=default;
+        physicalTorchOutsideSince=-1f;
+    }
     private TorchItem physicalTorchContact;
     private float physicalTorchOutsideSince=-1f;
     private bool PhysicalTorchLighting => physicalTorchIgnition && physicalTorchIgnition.IsSetToIgniteAfterDelay();
@@ -80,7 +88,11 @@ public sealed partial class CoreMod
     {
         if(!PhysicalTorchLighting){physicalTorchIgnition=null;return;}
         var player=GameManager.GetPlayerManagerComponent();
-        if(!player || player.GetControlMode()!=PlayerControlMode.Normal || player.m_ItemInHands?.m_TorchItem!=physicalTorchIgnition)return;
+        if(!player || player.m_ItemInHands?.m_TorchItem!=physicalTorchIgnition){
+            physicalTorchIgnition=null;
+            return;
+        }
+        if(player.GetControlMode()!=PlayerControlMode.Normal)return;
         player.m_FreezeMovement=false;
         if(!player.IsCharacterControllerEnabled())player.EnableCharacterController();
     }
@@ -99,7 +111,11 @@ public sealed partial class CoreMod
         {
             _nextHoleCheck = now + .28f;
             _torchHole = null;
+#if !WINTERMUTE
             var holes = IceFishingHole.s_IceFishingHoles;
+#else
+            var holes=IceFishingHole.m_IceFishingHoles;
+#endif
             if (holes == null) return 0;
             float best = .65f * .65f;
             for (int i = 0, count = holes.Count; i < count; ++i)
@@ -113,8 +129,12 @@ public sealed partial class CoreMod
             }
         }
         var target = _torchHole;
+#if !WINTERMUTE
         if (!target || !target.isActiveAndEnabled || target.m_FrozenPercent > 0f ||
             target.m_ActiveTipup || target.IsFishingInProgress) return 0;
+#else
+        if (!target || !target.isActiveAndEnabled || target.GetNormalizedFrozen()>0f || target.IsFishingInProgress())return 0;
+#endif
         var local = tip - target.transform.position;
         return local.y <= -.02f && local.y > -.19f && local.x*local.x + local.z*local.z < .15f*.15f
             ? target.GetInstanceID() : 0;
@@ -122,15 +142,16 @@ public sealed partial class CoreMod
 
     private void CheckTorchContact(PhysicalHandGrabState hand)
     {
-        if(_torchProbeFault || !_sessionFocused || hand.NativeReleasePending || !hand.NativeVisualBound ||
-           !hand.HasNativeDetachedLocalBounds || !hand.NativeWeaponTransform || _menuWasOpen)return;
+        if(_torchProbeFault || !_sessionFocused || !(hand.Right?_rightControllerTracked:_leftControllerTracked) ||
+           hand.NativeReleasePending || !hand.NativeVisualBound ||
+           !hand.HasNativeDetachedLocalBounds || !hand.NativeWeaponTransform || _menuWasOpen){torchDwell=default;return;}
         float now=Time.realtimeSinceStartup;
         if(now<_tipSampleAt)return;
         _tipSampleAt=now+.04f;
         try{
             var gear=hand.NativeEquippedItem;
             if(gear?.m_TorchItem is not { } torch || torch.IsExtinguishing() ||
-                GameManager.GetPlayerManagerComponent()?.m_ItemInHands!=gear){_tipSurface=0;return;}
+                GameManager.GetPlayerManagerComponent()?.m_ItemInHands!=gear){torchDwell=default;_tipSurface=0;return;}
             var model=hand.NativeWeaponTransform;
             var bounds=hand.NativeDetachedLocalBounds;
             var tip=model.TransformPoint(bounds.center+Vector3.up*(bounds.extents.y-.012f));
@@ -138,7 +159,15 @@ public sealed partial class CoreMod
             if(!torch.IsBurning()){
                 _tipSurface=0;
                 var host=AtFlame(tip,.09f,ignition:true);
+                // The very end may already be above the fire while the
+                // wrapped part of the torch is still touching the flame.
+                if(!host)host=AtFlame(tip-model.up*.06f,.065f,ignition:true);
+#if !WINTERMUTE
                 if(!host || !host.Fire.IsBurning()){
+#else
+        if(!host || !host.IsBurning()){
+#endif
+                    torchDwell=default;
                     if(physicalTorchContact==torch){
                         if(physicalTorchOutsideSince<0f)physicalTorchOutsideSince=now;
                         if(now-physicalTorchOutsideSince>.15f){
@@ -149,18 +178,31 @@ public sealed partial class CoreMod
                     return;
                 }
                 physicalTorchOutsideSince=-1f;
-                if(physicalTorchContact!=torch && !torch.IsSetToIgniteAfterDelay() && torch.CanBeLit()){
+#if !WINTERMUTE
+                if(torchDwell.Try(id,host.Fire.GetInstanceID(),hand.Right,now,
+                        !torch.IsSetToIgniteAfterDelay() && torch.CanBeLit() && host.CanLightTorch() &&
+#else
+        if(torchDwell.Try(id,host.GetInstanceID(),hand.Right,now,
+            !torch.IsSetToIgniteAfterDelay() && torch.CanBeLit() && host.IsBurning() &&
+#endif
+                        GameManager.GetPlayerManagerComponent().GetControlMode()==PlayerControlMode.Normal)){
+                    // Physical contact already located the source. IgniteFromSource
+                    // starts a separate locked auto-turn *before* the delayed burn.
+                    // Enter the torch's native timed fire branch directly instead.
                     physicalTorchContact=torch;
                     physicalTorchIgnition=torch;
                     startingPhysicalTorch=true;
-                    try{torch.IgniteFromSource(host.Fire.gameObject);}
+                    try{torch.IgniteDelayed(1.5f,torch.m_IgniteAudio,true);}
                     finally{startingPhysicalTorch=false;}
+                    SupportNote($"torch contact right={hand.Right} pending={torch.IsSetToIgniteAfterDelay()} lit={torch.IsBurning()}");
+                    if(!torch.IsSetToIgniteAfterDelay() && !torch.IsBurning()){physicalTorchContact=null;return;}
                     MaintainPhysicalTorchMovement();
                     PulseControllerHaptics(hand.Right,.2f,.045f);
                     _tipSampleAt=now+.06f;
                 }
                 return;
             }
+            torchDwell=default;
             physicalTorchContact=null;
             if(model.up.y>-.18f){_tipSurface=0;return;}
             int key=0;
@@ -202,6 +244,7 @@ public sealed partial class CoreMod
             if(look!=null)_harmony.Patch(look,prefix:new HarmonyMethod(typeof(CoreMod),nameof(KeepPhysicalTorchHead)));
         }
         catch (Exception e) { LoggerInstance.Warning("Torch world release hook unavailable: " + e.Message); }
+
     }
 
     private static bool AllowP5TorchExtinguish(TorchItem __instance, TorchState __0)

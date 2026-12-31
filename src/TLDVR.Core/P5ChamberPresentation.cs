@@ -49,7 +49,11 @@ public sealed partial class CoreMod
         var source=primary.NativeSourceProp;
         var emission=primary.NativeWeapon?.m_BulletEmissionPoint?.transform;
         var originals=primary.NativeWeapon?.m_BulletsToReload;
+#if !WINTERMUTE
         var prototype=gun.m_CasingData?.PrefabReference?.GetOrLoadTypedAsset();
+#else
+        var prototype=gun.m_CasingPrefab;
+#endif
         if(source==null||emission==null||originals?.Length!=6||prototype==null)return;
         var casing=prototype.GetComponentsInChildren<MeshFilter>(true).SingleOrDefault(f=>f.sharedMesh?.isReadable==true);
         var caseRenderer=casing?.GetComponent<Renderer>();

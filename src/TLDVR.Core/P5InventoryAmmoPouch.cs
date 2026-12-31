@@ -89,6 +89,7 @@ public sealed partial class CoreMod
     private void UpdateP5AmmoPouch()
     {
         try{
+            if(_p5AmmoPouch!=null)_p5AmmoPouch.BodyFrameValid=false;
             var primary=ResolveP5PrimaryGunOwner();
             if(primary==null||_xrWorldCamera==null){ClearP5AmmoPouch();return;}
             var player=GameManager.GetPlayerManagerComponent();var inventory=GameManager.GetInventoryComponent();if(player==null||inventory==null)return;
@@ -110,7 +111,11 @@ public sealed partial class CoreMod
                 if(p.Available>0&&p.Gun.m_GunItem.TryGetSelectedAmmo(out var selected))for(var i=0;i<inventory.m_Items.Count;i++){
                     var item=inventory.m_Items[i].m_GearItem;
                     if(item?.m_InPlayerInventory!=true||item.m_AmmoItem?.m_AmmoForGunType!=p.Gun.m_GunItem.m_GunType)continue;
+#if !WINTERMUTE
                     bool selectedStack=item.GearItemData==selected;
+#else
+                bool selectedStack=item.name==selected;
+#endif
                     // Native Inventory accepts the authored box/single shared
                     // stack as the same ammunition. Its two GearData assets
                     // differ; requiring identity hid legitimate box-only stock.
@@ -118,7 +123,11 @@ public sealed partial class CoreMod
                     // merely the firearm family or a guessed prefab name.
                     if(!selectedStack&&item.m_StackableItem?.m_ShareStackWithGear!=null)
                         foreach(var peer in item.m_StackableItem.m_ShareStackWithGear)
+#if !WINTERMUTE
                             if(peer?.GetComponent<GearItem>()?.GearItemData==selected){selectedStack=true;break;}
+#else
+                    if(peer?.GetComponent<GearItem>()?.name==selected){selectedStack=true;break;}
+#endif
                     if(selectedStack){source=item;break;}
                 }
                 if(source!=null&&(p.Preview==null||p.Source!=source))BuildP5AmmoPouchPreview(p,source);
@@ -189,7 +198,11 @@ public sealed partial class CoreMod
         bool committed=false;
         try{
             string single=box.name=="GEAR_RifleAmmoBox"?"GEAR_RifleAmmoSingle":"GEAR_RevolverAmmoSingle";
+#if !WINTERMUTE
             round=GearItem.InstantiateGearItem(single);
+#else
+            round=Utils.InstantiateGearFromPrefabName(single);
+#endif
             if(!round || !IsP5SingleLiveAmmo(round) ||
                round.m_AmmoItem.m_AmmoForGunType!=box.m_AmmoItem.m_AmmoForGunType)
                 return true;
@@ -201,7 +214,9 @@ public sealed partial class CoreMod
             point.y=bounds.min.y-.025f;
             round.gameObject.SetActive(true);
             round.transform.SetPositionAndRotation(point,box.transform.rotation);
+#if !WINTERMUTE
             round.InitializeInteraction();
+#endif
             round.SetInteractive(true,false);
             round.EnablePhysics();
             round.ToggleColliders(true);
@@ -218,13 +233,21 @@ public sealed partial class CoreMod
             committed=true;
             if(stack.m_Units==0){
                 RestoreRoll(hand);hand.Clear();
+#if WINTERMUTE
+                GearManager.DestroyGearObject(box.gameObject);
+#else
                 GearManager.DestroyGearObject(box);
+#endif
             }
             PulseControllerHaptics(hand.Right,.18f,.035f);
             LoggerInstance.Msg($"VR ammo box released original {single}, {before} -> {before-1}, condition={round.CurrentHP}");
         }catch(Exception e){LoggerInstance.Warning("Optional ammo box release failed: "+e.Message);}
         finally{
+#if WINTERMUTE
+            if(!committed && round)GearManager.DestroyGearObject(round.gameObject);
+#else
             if(!committed && round)GearManager.DestroyGearObject(round);
+#endif
         }
         return true;
     }
@@ -259,7 +282,11 @@ public sealed partial class CoreMod
             var after=inventory.GetAmmoAvailableForWeapon(p.Gun);
             if(after!=before-1){GameManager.GetPlayerManagerComponent().ProcessPickupItemInteraction(round,false,false,true);p.ReservedRound=null;p.ReservedHand=null;p.TriggerHeld=false;
                 throw new InvalidOperationException("Native reservation did not deduct exactly one unit; native pickup rollback attempted");}
+#if !WINTERMUTE
             round.InitializeInteraction();round.transform.SetPositionAndRotation(p.Preview.transform.position,p.Preview.transform.rotation);
+#else
+            round.transform.SetPositionAndRotation(p.Preview.transform.position,p.Preview.transform.rotation);
+#endif
             BeginPhysicalGrab(hand,anchor,round,suppressItemInfoPresentation:true);
             if(hand.HeldItem!=round){GameManager.GetPlayerManagerComponent().ProcessPickupItemInteraction(round,false,false,true);
                 p.ReservedRound=null;p.ReservedHand=null;p.TriggerHeld=false;throw new InvalidOperationException("Native reserved round did not enter physical ownership");}

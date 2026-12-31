@@ -3,7 +3,9 @@ using MelonLoader;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2Cpp;
+#if !WINTERMUTE
 using Il2CppTLD.Trader;
+#endif
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -12,7 +14,7 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.PostProcessing;
 using UnityEngine.XR;
 
-[assembly: MelonInfo(typeof(TLDVR.Core.CoreMod), "TLDVR.Core", "0.9.2", "devmaxson")]
+[assembly: MelonInfo(typeof(TLDVR.Core.CoreMod), "TLDVR.Core", "0.9.3", "devmaxson")]
 [assembly: MelonGame("Hinterland", "TheLongDark")]
 
 namespace TLDVR.Core;
@@ -388,8 +390,8 @@ public sealed partial class CoreMod : MelonMod
     {
         // Revive is a physical screen, like the shelter. UI/Default can draw
         // over nearer pixels even when moved to an earlier render queue.
-        // Full pages with already composited text need the opaque screen path.
-        bool opaquePage=afterLife || (firePage && firePage.name=="Panel_FeedFire" && !_titleActive && _handRadialSide==0);
+        // The campfire pages use the same translucent backing as other menus.
+        bool opaquePage=afterLife;
         if (deathBackground!=opaquePage && _menuMaterial && _menuQuad && !_titleActive) {
             if(opaquePage && !deathSurface){
                 var hub=TitleRoom.PresentationShader;
@@ -442,6 +444,7 @@ public sealed partial class CoreMod : MelonMod
         }
         if(!afterLife)return;
         if (refresh) {
+#if !WINTERMUTE
             var panel=InterfaceManager.GetPanel<Panel_LifeAfterDeath>();
             ConfigureVrOverlay();
             if(panel && panel.IsEnabled() && panel.m_CurrentStage==Panel_LifeAfterDeath.LifeAfterDeathStage.Revive
@@ -449,6 +452,9 @@ public sealed partial class CoreMod : MelonMod
                 var size=_menuQuad.transform.localScale;
                 _menuQuad.transform.localScale=new Vector3(size.x*2.35f,size.y*2.35f,1);
             }
+#else
+            ConfigureVrOverlay();
+#endif
         }
         // The fall/respawn camera may still move. Follow only the underlying
         // origin, with fixed yaw, and leave the user's tracked motion intact.
@@ -500,7 +506,11 @@ public sealed partial class CoreMod : MelonMod
     private Transform _holdReticle;
     private int _holdReticleKnownTargetId;
     private int _worldHoldTargetId;
+#if !WINTERMUTE
     private ContainerInteraction _worldHoldInteraction;
+#else
+    private Container _worldHoldInteraction;
+#endif
     private UISprite _worldHoldFill;
     private GameObject _worldHoldPanel;
     private bool _worldHoldDisplayFault;
@@ -571,7 +581,9 @@ public sealed partial class CoreMod : MelonMod
     private bool _containerContentsPatchInstalled;
     private bool _containerInspectPatchInstalled;
     private bool _containerGeneralInspectPatchInstalled;
+#if !WINTERMUTE
     private bool _containerInteractionGuardPatchInstalled;
+#endif
     private bool _p1InputProcessPatchInstalled;
     private bool _p1RestoreGamePatchInstalled;
     private bool _p1MainMenuOwnershipPatchInstalled;
@@ -1178,8 +1190,19 @@ public sealed partial class CoreMod : MelonMod
         Camera.onPreRender += _p2PreRenderProbeCallback;
         Camera.onPostRender += _p2PostRenderProbeCallback;
         _harmony = new HarmonyLib.Harmony("TLDVR.Core");
+#if !STORY
         PrepareCommandIndex();
+#endif
         InstallGameplayPatches();
+#if STORY
+        InstallStoryFocus();
+#if WINTERMUTE
+        InstallStoryPicture();
+#endif
+#else
+        if(handTrial && !viewOnly)InstallGroundHarvest();
+#endif
+        if(handTrial && !viewOnly)InstallRopePace();
         if(!viewOnly)InstallP5SpatialHudEvents();
         if(!viewOnly)InstallLooseDoorTransfer();
         try{InstallP5CapturePolicy();}catch(Exception e){LoggerInstance.Warning("P5-CAPTURE policy unavailable: "+e.Message);}
@@ -1191,11 +1214,27 @@ public sealed partial class CoreMod : MelonMod
 
     public override void OnApplicationQuit()
     {
+        StopJournalWatch();
         try{SupportNote("stop");support?.Dispose();support=null;}catch{}
     }
 
     public override void OnDeinitializeMelon()
     {
+#if WINTERMUTE
+        LeaveCaptive();
+        DropShotSleeves();
+        try{RestoreSawPine();}catch{}
+        LeaveCabinFill();
+        try{ClearStoryPair();}catch{}
+#endif
+        ClearMealDissolve();
+        ClearSaveTime();
+        ClearDressing();
+        ClearSatchel();
+        EndPractice();
+        LeaveRope();
+        ClearReach();
+        StopJournalWatch();
         try{optionsKey.Clear();stockKey.Clear();}catch(Exception){}
         try{SupportNote("stop");support?.Dispose();support=null;}catch{}
         if (_titleActive) LeaveTitle();
@@ -1229,6 +1268,7 @@ public sealed partial class CoreMod : MelonMod
         ResetP2BreathEffectState(_p2BreathColdState,"melon-deinitialize");
         ResetP2BreathEffectState(_p2BreathVeryColdState,"melon-deinitialize");
         ResetP2BreathEffectState(_p2BreathFreezingState,"melon-deinitialize");
+        ReleaseAuroraView();
         ReleaseXrDeferredFogPresentation("melon-deinitialize");
         DestroyP2NativeViewReference();
         _harmony?.UnpatchSelf();
@@ -1669,6 +1709,21 @@ public sealed partial class CoreMod : MelonMod
         currentHud = null;
         var ready = new List<string>();
         var missing = new List<string>();
+#if WINTERMUTE
+        foreach (var name in P1EssentialPanelNames)
+        {
+            if(!TryResolveP1PanelByName(inputManager,name,out var legacy,out var issue))
+            {
+                missing.Add(name+"="+issue);
+                continue;
+            }
+            ready.Add(name);
+            if(captureIds)_p1NativePanelIds[name]=SafeObjectId(legacy);
+            if(name=="m_HUD")currentHud=legacy;
+        }
+        panelState=$"legacy={ready.Count}/{P1EssentialPanelNames.Count}"+
+            (missing.Count==0 ? string.Empty : ", missing="+string.Join("|",missing));
+#else
         foreach (var property in _p1RequiredInputPanelProperties)
         {
             var resolved = TryResolveP1NativePanel(
@@ -1694,6 +1749,7 @@ public sealed partial class CoreMod : MelonMod
         panelState = $"essential={P1EssentialPanelNames.Count - missing.Count}/{P1EssentialPanelNames.Count}, "
             + $"resolved={ready.Count}/{_p1RequiredInputPanelProperties.Count}"
             + (missing.Count == 0 ? string.Empty : ", missing=" + string.Join("|",missing));
+#endif
         return missing.Count == 0 && IsP1LiveObject(currentHud);
     }
 
@@ -1702,6 +1758,16 @@ public sealed partial class CoreMod : MelonMod
         out string generationState)
     {
         var mismatches = new List<string>();
+#if WINTERMUTE
+        foreach(var name in P1EssentialPanelNames)
+        {
+            if(!TryResolveP1PanelByName(inputManager,name,out var legacy,out var issue))
+                mismatches.Add(name+"="+issue);
+            else if(!_p1NativePanelIds.TryGetValue(name,out var id) ||
+                !string.Equals(id,SafeObjectId(legacy),StringComparison.Ordinal))
+                mismatches.Add(name+"=changed");
+        }
+#else
         foreach (var property in _p1RequiredInputPanelProperties.Where(property =>
                      P1EssentialPanelNames.Contains(property.Name)))
         {
@@ -1719,6 +1785,7 @@ public sealed partial class CoreMod : MelonMod
             }
         }
 
+#endif
         generationState = mismatches.Count == 0
             ? $"essentialPanelGeneration={P1EssentialPanelNames.Count}/{P1EssentialPanelNames.Count}"
             : $"essentialPanelGeneration={P1EssentialPanelNames.Count - mismatches.Count}/{P1EssentialPanelNames.Count}, "
@@ -1733,11 +1800,32 @@ public sealed partial class CoreMod : MelonMod
         out string failure)
     {
         panel = null;
+#if WINTERMUTE
+        // There are no PanelReference<T> properties on the legacy InputManager.
+        // Query live panels once per existing readiness check, never synthesize one.
+        try
+        {
+            panel=propertyName switch
+            {
+                "m_HUD" => InterfaceManager.GetPanel<Panel_HUD>(),
+                "m_Inventory" => InterfaceManager.GetPanel<Panel_Inventory>(),
+                "m_PauseMenu" => InterfaceManager.GetPanel<Panel_PauseMenu>(),
+                "m_GenericProgressBar" => InterfaceManager.GetPanel<Panel_GenericProgressBar>(),
+                _ => null
+            };
+            if(IsP1LiveObject(panel)){failure=string.Empty;return true;}
+            failure="legacy-panel-unavailable";
+        }
+        catch(Exception ex){failure=ex.GetBaseException().GetType().Name;}
+        panel=null;
+        return false;
+#else
         failure = "property-unavailable";
         var property = _p1RequiredInputPanelProperties.FirstOrDefault(candidate =>
             string.Equals(candidate.Name,propertyName,StringComparison.Ordinal));
         return property != null
             && TryResolveP1NativePanel(inputManager,property,out panel,out failure);
+#endif
     }
 
     private static bool TryGetP1PanelTransform(object panel, out Transform transform)
@@ -1851,8 +1939,12 @@ public sealed partial class CoreMod : MelonMod
             if (_p1CachePanelReferencesMethod == null
                 || _p1InputManagerInstanceProperty == null
                 || _p1InputSystemProperty == null
+#if WINTERMUTE
+                || _p1InputContextsProperty == null)
+#else
                 || _p1InputContextsProperty == null
                 || _p1RequiredInputPanelProperties.Count == 0)
+#endif
             {
                 waitingState = "interop-members-unavailable";
                 goto ReportWaiting;
@@ -2680,7 +2772,9 @@ public sealed partial class CoreMod : MelonMod
     private static void MainCameraFrustumP2Prefix(ref Camera __0)
     {
         var instance = Instance;
+#if !WINTERMUTE
         if (instance?._activePhotoOwner != null && __0 == instance._activePhotoOwner.m_WorldCamera) return;
+#endif
         if (instance?.TryGetP2NativeViewReference(out var nativeView) == true)
         {
             __0 = nativeView;
@@ -2957,7 +3051,14 @@ public sealed partial class CoreMod : MelonMod
             }
         }
 
-        if (viewOnly) return; // No replacement of native gameplay actions.
+        InstallAuroraView();
+        InstallWildlifeView();
+#if !WINTERMUTE
+        InstallSnowRecords();
+#endif
+        if (viewOnly) { InstallJournalPresentation(); return; } // Observe only, no input replacement.
+        InstallScreenBack();
+        InstallSprintInput();
         if (!_gearDropWakePatchInstalled)
         {
             var gearType = gameAssembly.GetType("Il2Cpp.GearItem",throwOnError: false);
@@ -3002,6 +3103,7 @@ public sealed partial class CoreMod : MelonMod
             }
         }
 
+#if !WINTERMUTE
         if (!_containerContentsPatchInstalled)
         {
             var containerType = gameAssembly.GetType("Il2Cpp.Container",throwOnError: false);
@@ -3028,6 +3130,9 @@ public sealed partial class CoreMod : MelonMod
                     + "first-search state hook will be retried.");
             }
         }
+#else
+        // No post-search callback on 2.25. Keep the native trust and completion state.
+#endif
 
         if (!_containerInspectPatchInstalled)
         {
@@ -3086,6 +3191,7 @@ public sealed partial class CoreMod : MelonMod
             }
         }
 
+#if !WINTERMUTE
         if (!_containerInteractionGuardPatchInstalled)
         {
             var interactionType = gameAssembly.GetType(
@@ -3124,6 +3230,10 @@ public sealed partial class CoreMod : MelonMod
                     "ContainerInteraction preview guard methods were unavailable; patching will retry on scene setup.");
             }
         }
+#else
+        // Legacy searches are already underway at BeginContainerInteraction.
+        // Leave trust, search costs and audio with OnContainerSearchComplete.
+#endif
 
         if (!_motionInputPatchInstalled)
         {
@@ -3136,10 +3246,17 @@ public sealed partial class CoreMod : MelonMod
                 ("GetInteractReleased", nameof(InputManagerGetInteractReleasedPostfix)),
                 ("GetPlayerMovement", nameof(InputManagerGetPlayerMovementPostfix)),
                 ("GetCameraMovementGamepad", nameof(InputManagerGetCameraMovementGamepadPostfix)),
+#if STORY
+                ("GetContinuePressed", nameof(BeforeStoryContinue)),
+#else
                 ("GetContinuePressed", nameof(InputManagerGetConfirmPressedPostfix)),
+#endif
                 ("GetOptionsConfirmPressed", nameof(InputManagerGetConfirmPressedPostfix)),
                 ("GetInventoryEquipPressed", nameof(InputManagerGetConfirmPressedPostfix)),
                 ("GetPickupPressed", nameof(InputManagerGetCatchPickupPostfix)),
+#if !STORY && !WINTERMUTE
+                ("GetEquipPressed",nameof(CookingAction)),
+#endif
                 ("GetEscapePressed", nameof(InputManagerGetCancelPressedPostfix)),
                 ("GetPutBackPressed", nameof(InputManagerGetCancelPressedPostfix)),
                 ("GetHolsterPressed", nameof(InputManagerGetCancelPressedPostfix)),
@@ -3171,6 +3288,11 @@ public sealed partial class CoreMod : MelonMod
                     _harmony.Patch(hook.Original,postfix: new HarmonyMethod(hook.Postfix));
                 }
                 _motionInputPatchInstalled = true;
+                try {
+                    foreach(var signature in new[]{new[]{typeof(bool)},new[]{typeof(bool),typeof(bool)}})
+                        _harmony.Patch(AccessTools.Method(typeof(Panel_Inventory),nameof(Panel_Inventory.Enable),signature),
+                            prefix:new HarmonyMethod(typeof(CoreMod),nameof(ResetInventoryStick)));
+                } catch(Exception e) { LoggerInstance.Warning("Inventory input reset unavailable: "+e.GetType().Name); }
                 LoggerInstance.Msg(
                     $"Patched {resolvedHooks.Count} context-aware TLD input routes for OpenXR; "
                     + "desktop controls remain available.");
@@ -3221,14 +3343,18 @@ public sealed partial class CoreMod : MelonMod
             var inputManagerType = gameAssembly.GetType("Il2Cpp.InputManager",throwOnError: false);
             var weaponHooks = new (string Original, string Postfix)[]
             {
+#if !WINTERMUTE
                 ("GetFire", nameof(InputManagerGetFireHeldPostfix)),
+#endif
                 ("GetFirePressed", nameof(InputManagerGetFirePressedPostfix)),
                 ("GetFireReleased", nameof(InputManagerGetFireReleasedPostfix)),
                 ("GetAltFire", nameof(P5RifleAltFireHeldPostfix)),
                 ("GetAltFire", nameof(P5FlashlightBeamHeldPostfix)),
+#if !WINTERMUTE
                 ("GetAltFire", nameof(CameraAimHeld)),
                 ("GetAltFirePressed", nameof(CameraAimPressed)),
                 ("GetAltFireReleased", nameof(CameraAimReleased)),
+#endif
                 ("GetAltFirePressed", nameof(P5RifleAltFirePressedPostfix)),
                 ("GetAltFireReleased", nameof(P5RifleAltFireReleasedPostfix))
             };
@@ -3355,7 +3481,9 @@ public sealed partial class CoreMod : MelonMod
             InstallP5NoisemakerHooks(gameAssembly);
             InstallP5SprayRayHooks();
             InstallP5SprayDecalPresentation();
+#if !WINTERMUTE
         InstallTrackedPhoto();
+#endif
             InstallP5FlareGunHooks();
             InstallP5BowOwnershipHooks();
             InstallP5MenuInput();
@@ -3365,25 +3493,44 @@ public sealed partial class CoreMod : MelonMod
             try{
             foreach(var method in new[]{nameof(PlayerManager.ForceRotateCamera),nameof(PlayerManager.MaybeRotateCamera),nameof(PlayerManager.UpdateLookAt)})
                 _harmony.Patch(AccessTools.Method(typeof(PlayerManager),method),prefix:new HarmonyMethod(typeof(CoreMod),nameof(KeepVrFireCamera)));
+#if !WINTERMUTE
             _harmony.Patch(AccessTools.Method(typeof(Panel_FeedFire),nameof(Panel_FeedFire.ShowFeedFire)),
                 prefix:new HarmonyMethod(typeof(CoreMod),nameof(BeforeNativeFeedPopup)));
+#endif
+#if EPISODE5
+            _harmony.Patch(AccessTools.Method(typeof(Panel_FireStart),nameof(Panel_FireStart.MaybeLookAtFire),Type.EmptyTypes),
+#else
             _harmony.Patch(AccessTools.Method(typeof(Panel_FireStart),nameof(Panel_FireStart.LookAtFire)),
+#endif
                 prefix:new HarmonyMethod(typeof(CoreMod),nameof(KeepFireView)));
             _harmony.Patch(AccessTools.Method(typeof(Panel_ActionPicker),nameof(Panel_ActionPicker.OnSelect),new[]{typeof(int)}),
                 prefix:new HarmonyMethod(typeof(CoreMod),nameof(BeginVrFirePickerSelection)),
                 finalizer:new HarmonyMethod(typeof(CoreMod),nameof(EndVrFireSelection)));
+#if !WINTERMUTE
             _harmony.Patch(AccessTools.Method(typeof(FireplaceInteraction),nameof(FireplaceInteraction.AttemptToFeedFire)),
                 prefix:new HarmonyMethod(typeof(CoreMod),nameof(BeginVrFeedFire)),
                 postfix:new HarmonyMethod(typeof(CoreMod),nameof(EnsureVrEmberFeedMenu)),
                 finalizer:new HarmonyMethod(typeof(CoreMod),nameof(EndVrFireSelection)));
+#else
+            _harmony.Patch(AccessTools.Method(typeof(PlayerManager),nameof(PlayerManager.PlayerAttemptToFeedFire),
+                new[]{typeof(GameObject),typeof(float)}),
+                prefix:new HarmonyMethod(typeof(CoreMod),nameof(BeginVrFeedFire)),
+                finalizer:new HarmonyMethod(typeof(CoreMod),nameof(EndVrFireSelection)));
+#endif
         }catch(Exception e){LoggerInstance.Warning("Fire view unavailable: "+e.Message);}
+#if !WINTERMUTE
         InstallTraderChoiceView();
+#endif
+#if !WINTERMUTE
         try
         {
             _harmony.Patch(AccessTools.Method(typeof(MatchesItem), "DestroyAndUnequip", new[]{ typeof(bool) }),
                 prefix: new HarmonyMethod(typeof(CoreMod), nameof(KeepMatchRemainderInPack)));
         }
         catch (Exception e) { LoggerInstance.Warning("Keeping native next match behaviour: " + e.Message); }
+#else
+        // Legacy PutOut(bool burntOut) owns destruction. Its argument is not an auto-equip flag.
+#endif
             try{
                 _harmony.Patch(AccessTools.Method(typeof(Panel_GenericProgressBar),"UpdateProgressBarInterface"),
                     prefix:new HarmonyMethod(typeof(CoreMod),nameof(AllowIceTick)));
@@ -3403,6 +3550,7 @@ public sealed partial class CoreMod : MelonMod
             ;
     }
 
+#if !WINTERMUTE
     private bool _traderChoiceViewAttempted;
     private bool _traderChoiceQueueFault;
     private readonly List<(TraderDialogueChoice Choice, int AfterFrame)> _traderChoiceRefreshes = new();
@@ -3530,6 +3678,10 @@ public sealed partial class CoreMod : MelonMod
         }
         return __exception;
     }
+#else
+    // The first four episodes do not ship the Survival Trader.
+    private bool AtVrRadio => false;
+#endif
 
     private bool _mapZoomHookAttempted;
 
@@ -3538,12 +3690,14 @@ public sealed partial class CoreMod : MelonMod
         if (_mapZoomHookAttempted || _harmony == null) return;
         _mapZoomHookAttempted = true;
         InstallJournalPresentation();
+#if !WINTERMUTE
         try
         {
             var render=AccessTools.Method(typeof(InterfaceManager),nameof(InterfaceManager.AllShouldRenderGameCamera),Type.EmptyTypes);
             _harmony.Patch(render,postfix:new HarmonyMethod(typeof(CoreMod),nameof(KeepMapWorldInVr)));
         }
         catch(Exception ex){LoggerInstance.Warning("VR map camera policy unavailable: "+ex.Message);}
+#endif
         try
         {
             var wheel = AccessTools.Method(typeof(InputManager), nameof(InputManager.GetAxisScrollWheel), new[] { typeof(MonoBehaviour) });
@@ -3555,6 +3709,7 @@ public sealed partial class CoreMod : MelonMod
     private int mapReturnThrough = -1;
     private bool mapSurfaceActive;
     private int mapWorldId;
+    private int mapFallbackNotes, nextMapFallbackNote;
     private int mapWorldLayers;
     private CameraClearFlags mapWorldClear;
 
@@ -3563,7 +3718,7 @@ public sealed partial class CoreMod : MelonMod
         try
         {
             bool visible=false;
-            if(menu && !_titleActive && !_p5LoadingPresentationActive && !afterLife && !viewOnly)
+            if(menu && !_titleActive && !_p5LoadingPresentationActive && !afterLife)
             {
                 var map=InterfaceManager.GetPanel<Panel_Map>();
                 var log=InterfaceManager.GetPanel<Panel_Log>();
@@ -3589,7 +3744,11 @@ public sealed partial class CoreMod : MelonMod
             var map=InterfaceManager.GetPanel<Panel_Map>();
             // Map can own the native camera veto while its view is being
             // replaced. Cover the short handover to the journal as well.
+#if !WINTERMUTE
             if ((map && map.IsEnabled() && !map.RenderGameCamera) ||
+#else
+        if ((map && map.IsEnabled()) ||
+#endif
                 c.JournalOwnsWorld() ||
                 InterfaceManager.GetPanel<Panel_Log>() is { } log && log && log.IsEnabled() && !c.afterLife && !c.viewOnly)
                 __result=true;
@@ -3680,8 +3839,12 @@ public sealed partial class CoreMod : MelonMod
             var dazed=AccessTools.Method(typeof(PlayerStruggle),nameof(PlayerStruggle.OnPlayerDazed));
             if(dazed!=null)
             {
+#if !WINTERMUTE
                 _harmony.Patch(dazed,prefix:new HarmonyMethod(typeof(CoreMod),nameof(NoticeDaze)),
                     postfix:new HarmonyMethod(typeof(CoreMod),nameof(ScatterAfterDaze)));
+#else
+                _harmony.Patch(dazed,prefix:new HarmonyMethod(typeof(CoreMod),nameof(NoticeDaze)));
+#endif
                 _observesDaze=true;
             }
         }
@@ -3703,6 +3866,7 @@ public sealed partial class CoreMod : MelonMod
                     finalizer:new HarmonyMethod(typeof(CoreMod),nameof(EndMotionBalance)));
         }
         catch (Exception ex) { LoggerInstance.Warning("VR effort unavailable. "+ex.Message); }
+#if !WINTERMUTE
         try
         {
             // The common BaseAi entry is an empty shared IL2CPP stub. Observe
@@ -3714,6 +3878,7 @@ public sealed partial class CoreMod : MelonMod
             }
         }
         catch(Exception ex){LoggerInstance.Warning("Encounter pain notification unavailable. "+ex.Message);}
+#endif
     }
 
     private struct EffortState
@@ -4005,7 +4170,9 @@ public sealed partial class CoreMod : MelonMod
         if(containerIconQueue.Count==0)return;
         containerIconNextFrame=Time.frameCount+2;
         var item=containerIconQueue.Dequeue();
+#if !WINTERMUTE
         if(item && item.GetInventoryIconTexture())containerIconsReady++;
+#endif
     }
 
     private void InstallContainerTiming()
@@ -4013,11 +4180,19 @@ public sealed partial class CoreMod : MelonMod
         if(containerTimingInstalled)return;
         containerTimingInstalled=true;
         foreach(var method in new[]{
+#if !WINTERMUTE
             HarmonyLib.AccessTools.Method(typeof(Panel_Container),nameof(Panel_Container.Enable),new[]{typeof(bool),typeof(bool),typeof(Il2CppSystem.Action)}),
+#else
+            HarmonyLib.AccessTools.Method(typeof(Panel_Container),nameof(Panel_Container.Enable),new[]{typeof(bool),typeof(bool)}),
+#endif
             HarmonyLib.AccessTools.Method(typeof(Panel_Container),nameof(Panel_Container.RefreshTables),Type.EmptyTypes),
             HarmonyLib.AccessTools.Method(typeof(Panel_Container),nameof(Panel_Container.RefreshInventoryTable),Type.EmptyTypes),
             HarmonyLib.AccessTools.Method(typeof(Panel_Container),nameof(Panel_Container.RefreshContainerTable),Type.EmptyTypes),
+#if !WINTERMUTE
             HarmonyLib.AccessTools.Method(typeof(Container),"ShowContainerContents",new[]{typeof(Il2CppSystem.Action)}),
+#else
+            HarmonyLib.AccessTools.Method(typeof(Container),"OnContainerSearchComplete",new[]{typeof(bool),typeof(bool),typeof(float)}),
+#endif
             HarmonyLib.AccessTools.Method(typeof(Container),"ShowItemsAfterSearch",Type.EmptyTypes)})
         {
             if(method==null)continue;
@@ -4145,6 +4320,7 @@ public sealed partial class CoreMod : MelonMod
         return true;
     }
 
+#if !WINTERMUTE
     private static bool ContainerInteractionPerformInteractionPrefix(
         ContainerInteraction __instance,
         ref bool __result)
@@ -4204,6 +4380,7 @@ public sealed partial class CoreMod : MelonMod
         instance.SuppressRepeatedOwnedContainerInput(__instance,"InitializeInteraction");
         return false;
     }
+#endif
 
     private static void UiDrawCallRebuildMaterialPostfix(object __instance)
     {
@@ -4369,7 +4546,9 @@ public sealed partial class CoreMod : MelonMod
         // but either free hand may confirm it. This avoids the invisible handedness
         // trap at doors while preserving Trigger for a weapon/tool actually held by
         // that same hand.
-        if(instance.tapCancelFrame==Time.frameCount){__result=false;return;}
+#if !WINTERMUTE
+        if(instance.tapCancelFrame==Time.frameCount || instance.rescuedAnimal){__result=false;return;}
+#endif
         var rightSmall = instance._rightTriggerPressedThisFrame
             && instance.P5SmallMechanismOwnsTrigger(instance._rightPhysicalGrab,instance._leftPhysicalGrab);
         var leftSmall = instance._leftTriggerPressedThisFrame
@@ -4393,13 +4572,29 @@ public sealed partial class CoreMod : MelonMod
         }
         var pressedHandTarget = instance.SelectPressedHandInteractionTarget(
             rightPressed,            leftPressed,            out var pressedRight);
+#if !WINTERMUTE
+        if(rightPressed || leftPressed){
+            try{
+                if(instance.wildlifePress==Time.frameCount ||
+                   instance.TouchWildlife(pressedHandTarget,rightPressed && (!leftPressed || pressedRight)) ||
+                   instance.InspectBurner((rightPressed && (!leftPressed || pressedRight))?instance._rightControllerAnchor:
+                       instance._leftControllerAnchor,pressedHandTarget)){
+                    __result=false;instance.ClearWorldInteractionTriggerLatches();return;
+                }
+            }catch{if(instance.mealPress==Time.frameCount || instance.wildlifePress==Time.frameCount){__result=false;return;}}
+        }
+#endif
         if (pressedHandTarget != null)
         {
+#if !WINTERMUTE
             instance.RememberTapTarget(pressedHandTarget,pressedRight);
+#endif
             instance._activeWorldInteractionRight = pressedRight;
             instance.SetHoverTarget(pressedHandTarget);
+            if(instance.handTrial && (rightPressed || leftPressed))instance.CheckCoveredBurner(pressedHandTarget);
         }
-        if ((rightPressed || leftPressed) && instance.TryGetLooseHoverGear(out var looseGear))
+        if ((rightPressed || leftPressed) && instance.TryGetLooseHoverGear(out var looseGear)
+            && !IsMountedCookingTarget(pressedHandTarget,looseGear))
         {
             // Loose world gear is owned exclusively by physical Grip in VR. Passing
             // Trigger into TLD's ordinary Interact path silently inventories/equips
@@ -4425,9 +4620,15 @@ public sealed partial class CoreMod : MelonMod
         }
         // Controller Trigger executes only the valid target belonging to that hand.
         // Keyboard/native inputs already present in __result are left untouched.
+#if !WINTERMUTE
         if(pressedHandTarget!=null || instance.waitingSwitch!=null)
             __result |= instance.RadioPressReady(pressedHandTarget,pressedRight);
-        ;
+#else
+        // Episodes 1-4 have no TraderRadio. Keep the same validated free-hand
+        // edge as Survival for all other targets. Let PlayerManager decide
+        // whether to accept, hold or reject the interaction.
+        __result |= pressedHandTarget != null;
+#endif
     }
 
     private static void InputManagerGetInteractReleasedPostfix(ref bool __result)
@@ -4455,13 +4656,17 @@ public sealed partial class CoreMod : MelonMod
 
     private static bool IsFreeInteractionHand(PhysicalHandGrabState hand)
     {
-        return hand != null && hand.HeldItem == null && hand.NativeEquippedItem == null;
+        return hand != null && !hand.CarryingPack && hand.HeldItem == null && hand.NativeEquippedItem == null;
     }
 
     private void ClearWorldInteractionTriggerLatches()
     {
+#if !WINTERMUTE
         waitingSwitch=null;
+#endif
+#if !WINTERMUTE
         tapStart=null;
+#endif
         _leftWorldInteractionTriggerLatched = false;
         _rightWorldInteractionTriggerLatched = false;
         _leftWorldInteractionReleaseFrame = -1;
@@ -4523,6 +4728,9 @@ public sealed partial class CoreMod : MelonMod
 
     private static void InputManagerGetFirePressedPostfix(MonoBehaviour __0, ref bool __result)
     {
+#if WINTERMUTE
+        if(TryStoryPair(__0,false,ref __result))return;
+#endif
         var instance = Instance;
         if (instance?._sessionStarted != true || IsGameObjectActive(instance._menuQuad))
         {
@@ -4545,6 +4753,7 @@ public sealed partial class CoreMod : MelonMod
         __result |= instance.GetP5VrFireInput(__0,2);
     }
 
+#if !WINTERMUTE
     private bool _photoHooksInstalled;
     private CameraGlobalRT _pendingPhotoOwner;
     private Vector3 _pendingPhotoPosition;
@@ -4648,6 +4857,7 @@ public sealed partial class CoreMod : MelonMod
         catch (Exception ex) { Instance?.LoggerInstance.Warning("Photo view restoration: " + ex.Message); }
         return __exception;
     }
+#endif
 
     private PhysicalHandGrabState TrackedDeviceHand()
     {
@@ -4655,7 +4865,11 @@ public sealed partial class CoreMod : MelonMod
         var pm = GameManager.GetPlayerManagerComponent();
         var gear = pm?.m_ItemInHands;
         if (gear == null || pm.GetControlMode() is not (PlayerControlMode.Normal or PlayerControlMode.AimRevolver)
+#if !WINTERMUTE
             || (gear.m_HandheldShortwaveItem == null && gear.m_GunItem?.m_GunType != GunType.Camera)) return null;
+#else
+            || gear.m_HandheldShortwaveItem == null) return null;
+#endif
         var hand = _rightPhysicalGrab.NativeEquippedItem == gear ? _rightPhysicalGrab
             : _leftPhysicalGrab.NativeEquippedItem == gear ? _leftPhysicalGrab : null;
         return hand != null && !hand.NativeReleasePending && (hand.Right ? _rightControllerTracked : _leftControllerTracked) ? hand : null;
@@ -4672,12 +4886,15 @@ public sealed partial class CoreMod : MelonMod
         {
             if ((hand.Right ? _rightPrimaryButton : _leftPrimaryButton).PressedThisFrame) InputManager.ExecuteAltFire();
         }
+#if !WINTERMUTE
         else if ((hand.Right ? _rightSecondaryButton : _leftSecondaryButton).PressedThisFrame ||
             ((hand.Right?_rightTriggerPressedThisFrame:_leftTriggerPressedThisFrame) &&
               hand.NativeEquippedItem.m_GunItem is { } camera && camera.NumRoundsInClip()==0 && camera.CanReload()))
             InputManager.ExecuteReloadAction();
+#endif
     }
 
+#if !WINTERMUTE
     private static void CameraAimHeld(MonoBehaviour __0, ref bool __result) => CameraAim(__0, ref __result, 0);
     private static void CameraAimPressed(MonoBehaviour __0, ref bool __result) => CameraAim(__0, ref __result, 1);
     private static void CameraAimReleased(MonoBehaviour __0, ref bool __result) => CameraAim(__0, ref __result, 2);
@@ -4694,6 +4911,7 @@ public sealed partial class CoreMod : MelonMod
         var button = hand.Right ? c._rightPrimaryButton : c._leftPrimaryButton;
         result |= edge == 0 ? button.Held : edge == 1 ? button.PressedThisFrame : button.ReleasedThisFrame;
     }
+#endif
 
     private static bool UsesNativeWeaponTrigger(PhysicalHandGrabState hand)
     {
@@ -4766,9 +4984,19 @@ public sealed partial class CoreMod : MelonMod
         {
             __result = controllerMovement;
         }
+        // The native sprint gate tests forward/strafe against stick intent.
+        // Rotate the walk vector only for consumers that move the body.
+        if(assessingSprint)return;
         // TLD uses the raw vertical axis for the rope, independent of gaze.
-        if(GameManager.GetPlayerManagerComponent()?.GetControlMode()!=PlayerControlMode.Climbing)
+        if(GameManager.GetPlayerManagerComponent()?.GetControlMode()!=PlayerControlMode.Climbing){
+            if(instance.motionRope!=null)instance.LeaveRope();
+            instance.seatRope=null;instance.restingGrip=false;
             __result = instance.TransformMovementForVrReference(__result);
+            instance.BracedAxis(ref __result);
+        }else if(instance.handTrial && !instance.viewOnly){
+            if(instance.brace.Attached)instance.LeaveSurface();
+            instance.ClimbingAxis(ref __result);
+        }
     }
 
     private Vector2 TransformMovementForVrReference(Vector2 movement)
@@ -4833,7 +5061,11 @@ public sealed partial class CoreMod : MelonMod
         }
 
         instance.SampleMotionControllerInput();
+#if !WINTERMUTE
+        if(instance.RadialOwnsStick(true) || instance.RadioTakesTurnStick){instance._p5LookArmedGeneration=int.MinValue;return;}
+#else
         if(instance.RadialOwnsStick(true)){instance._p5LookArmedGeneration=int.MinValue;return;}
+#endif
         var controllerLook = instance.ReadP5FocusedStick(instance._rightControllerStick, 0.18f,
             instance._p5LookStickReadable, ref instance._p5LookArmedGeneration);
         if(instance.vrPrefs[7]!=0 || instance.AtVrRadio || instance.MealInWorld || instance.WorkingInWorld || instance.PhysicalTorchLighting){
@@ -4873,8 +5105,12 @@ public sealed partial class CoreMod : MelonMod
             instance._p5MenuPointerValid && instance.P5MenuHasFocus() && !instance._choiceShown &&
             IsGameObjectActive(instance._menuQuad) && (instance._controllerMenuMouseDown ||
             (UICamera.hoveredObject && UICamera.hoveredObject.name!="_GUI_Common"))) return;
+#if !WINTERMUTE
         if(instance._rightPrimaryButton.PressedThisFrame && (instance.HandRadialOwnsOverlay ||
             GameManager.GetPlayerManagerComponent()?.GetControlMode()==PlayerControlMode.SafehouseCustomization))
+#else
+        if(instance._rightPrimaryButton.PressedThisFrame && instance.HandRadialOwnsOverlay)
+#endif
             return;
         if (instance._rightPrimaryButton.PressedThisFrame
             && instance.VrWorldItemOwnsFaceButtons())
@@ -4898,9 +5134,11 @@ public sealed partial class CoreMod : MelonMod
         instance.SampleMotionControllerInput();
         if(instance.iceHand!=null && (instance.IsIceCatch || instance.HasRewardView)){__result=false;return;}
         if(instance.afterLife && !instance.afterLifeReady)return;
+#if !WINTERMUTE
         if (instance._rightSecondaryButton.PressedThisFrame &&
             IsNativeSurvivalPlacement(GameManager.GetPlayerManagerComponent()))
             instance.furnishBackFrame=Time.frameCount;
+#endif
         if(instance._rightSecondaryButton.PressedThisFrame && instance.MealProgressActive &&
            instance._menuWasOpen && instance.mealPanel.CanUserCancelAction()){
             instance.TryCancelMeal();
@@ -4953,14 +5191,18 @@ public sealed partial class CoreMod : MelonMod
         instance.SampleMotionControllerInput();
         if (instance.trialEnabled) instance.UpdateTrialCalibrationInput();
         bool leftRadial = instance.trialEnabled ? instance.trialCalibration.RadialDown : instance._leftSecondaryButton.Held;
+#if !WINTERMUTE
         if (instance.furnishWaitForRelease) {
             if (leftRadial) { __result=false;return; }
             instance.furnishWaitForRelease=false;
         }
+#endif
+#if !WINTERMUTE
         if (instance.furnishRequestUntil>=0) {
             if(instance.furnishRequestUntil>=Time.unscaledTime){__result=false;return;}
             instance.furnishRequestUntil=-1;
         }
+#endif
         if (instance._handRadialSide != 0)
         {
             // Once open, the wheel remains owned by the initiating button even
@@ -5022,7 +5264,42 @@ public sealed partial class CoreMod : MelonMod
             instance._rightStickClick.PressedThisFrame);
     }
 
-    private static void InputManagerGetMenuNavigationPrimaryPostfix(ref Vector2 __result)
+    private InventoryStick inventoryStick;
+    private static void ResetInventoryStick()
+    {
+        if(Instance is { } core)core.inventoryStick=default;
+    }
+    private Vector2 InventoryStep(Panel_Inventory inventory,bool secondary)
+    {
+        var generation = System.Threading.Volatile.Read(ref _p5InteractionFocusGeneration);
+        if (!_sessionFocused || !_p5StickSampleFocused || generation != _p5StickSampleGeneration ||
+            (!_p5WalkStickReadable && !_p5LookStickReadable) || _handRadialSide!=0)
+        {
+            inventoryStick=default;
+            return Vector2.zero;
+        }
+        Vector2 Axis(Vector2 raw,bool valid,ref int armed)
+        {
+            var v=ReadP5FocusedStick(raw,.30f,valid,ref armed);
+            return vrPrefs.MenuAssist ? v*vrPrefs.MenuGain(v.magnitude) : v;
+        }
+        var l=Axis(_leftControllerStick,_p5WalkStickReadable,ref _p5MenuPrimaryArmedGeneration);
+        var r=Axis(_rightControllerStick,_p5LookStickReadable,ref _p5MenuSecondaryArmedGeneration);
+        var step=inventoryStick.Read(secondary,Time.frameCount,generation,Time.unscaledTime,l.x,l.y,r.x,r.y);
+        // Preserve the native wrap on a fresh tilt. Continuous navigation stops
+        // at the actual filtered edge, not at the last visible row.
+        if (inventoryStick.Repeating && (step.x!=0 || step.y!=0))
+        {
+            try {
+                int slot=inventory.m_FirstItemDisplayedIndexVal+inventory.m_SelectedItemIndexVal;
+                if(!InventoryStick.CanRepeat(slot,inventory.m_FilteredInventoryList?.Count??0,
+                    inventory.m_TableNumColumns,step.x,step.y))return Vector2.zero;
+            }catch { return Vector2.zero; }
+        }
+        return new Vector2(step.x,step.y);
+    }
+
+    private static void InputManagerGetMenuNavigationPrimaryPostfix(MonoBehaviour __0, ref Vector2 __result)
     {
         var instance = Instance;
         if (instance?._sessionStarted != true)
@@ -5031,6 +5308,13 @@ public sealed partial class CoreMod : MelonMod
         }
         instance.SampleMotionControllerInput();
         if(instance.RadialOwnsStick(false))return;
+        if (__0?.TryCast<Panel_Inventory>() is { } inventory && inventory)
+        {
+            if (!InputManager.HasContext(__0) || !inventory.IsEnabled()) { instance.inventoryStick=default; return; }
+            var pulse=instance.InventoryStep(inventory,false);
+            if (__result.sqrMagnitude==0f) __result=pulse;
+            return;
+        }
         var navigation = instance.ReadP5FocusedStick(instance._leftControllerStick, 0.3f,
             instance._p5WalkStickReadable, ref instance._p5MenuPrimaryArmedGeneration);
         if (instance.vrPrefs.MenuAssist && instance._handRadialSide==0 && IsGameObjectActive(instance._menuQuad))
@@ -5041,7 +5325,7 @@ public sealed partial class CoreMod : MelonMod
         }
     }
 
-    private static void InputManagerGetMenuNavigationSecondaryPostfix(ref Vector2 __result)
+    private static void InputManagerGetMenuNavigationSecondaryPostfix(MonoBehaviour __0, ref Vector2 __result)
     {
         var instance = Instance;
         if (instance?._sessionStarted != true)
@@ -5050,6 +5334,13 @@ public sealed partial class CoreMod : MelonMod
         }
         instance.SampleMotionControllerInput();
         if(instance.RadialOwnsStick(true))return;
+        if (__0?.TryCast<Panel_Inventory>() is { } inventory && inventory)
+        {
+            if (!InputManager.HasContext(__0) || !inventory.IsEnabled()) { instance.inventoryStick=default; return; }
+            var pulse=instance.InventoryStep(inventory,true);
+            if (__result.sqrMagnitude==0f) __result=pulse;
+            return;
+        }
         var navigation = instance.ReadP5FocusedStick(instance._rightControllerStick, 0.3f,
             instance._p5LookStickReadable, ref instance._p5MenuSecondaryArmedGeneration);
         if (instance.vrPrefs.MenuAssist && instance._handRadialSide==0 && IsGameObjectActive(instance._menuQuad))
@@ -5238,6 +5529,9 @@ public sealed partial class CoreMod : MelonMod
             // A powered computer can expose a genuine native camera action.
             // Test the same condition as CustomCameraPosition.UpdateInteraction,
             // including the native player's approach, before showing a hint.
+#if !WINTERMUTE
+            var wildlife=target.GetComponent<WildlifeItemInteraction>();
+            if(wildlife && (!wildlife.m_BaseAi || !wildlife.CanInteract))return false;
             var cameraPosition=target.GetComponentInParent<CustomCameraPosition>();
             if(cameraPosition && !cameraPosition.CanInteract())return false;
             if(target.GetComponentInParent<DecorationItem>() is {} furnishing && furnishing &&
@@ -5250,6 +5544,10 @@ public sealed partial class CoreMod : MelonMod
                     !target.GetComponentInParent<Container>() && !target.GetComponentInParent<GearItem>() &&
                     !HasNonDecorationAction(target) && (root==target || !HasNonDecorationAction(root)))return false;
             }
+#else
+            var cameraPosition=target.GetComponentInParent<CustomCameraPosition>();
+            if(cameraPosition && !cameraPosition.isActiveAndEnabled)return false;
+#endif
             return true;
         }
         catch
@@ -5258,6 +5556,7 @@ public sealed partial class CoreMod : MelonMod
         }
     }
 
+#if !WINTERMUTE
     private static bool HasNonDecorationAction(GameObject owner)
     {
         if(!owner)return false;
@@ -5269,6 +5568,7 @@ public sealed partial class CoreMod : MelonMod
         // A curing rack supplies storage through its own decoration subclass.
         return owner.GetComponent<CuringStorage>() != null && Utils.HasAnyActiveInteraction(owner);
     }
+#endif
 
     private bool TryResolveNearbyHandForInteractionTarget(GameObject target, out bool rightHand)
     {
@@ -5359,6 +5659,23 @@ public sealed partial class CoreMod : MelonMod
                     ? GetInteriorBoundsSurfaceDistanceSquared(
                         collider.bounds,                        handPosition,                        fallbackAnchor)
                     : delta.sqrMagnitude;
+#if WINTERMUTE
+                // The authored saw is angled across the path. World AABB
+                // margins overestimate the distance to the blade by ~19 cm.
+                // Keep the normal range checks, including during retention.
+                if(delta.sqrMagnitude<.000001f && collider.name=="INTERACTIVE_CutRopes" &&
+                   target==collider.gameObject && collider.gameObject.layer==19 &&
+                   collider.GetComponent<BoxCollider>() is {} edge && edge && edge==collider &&
+                   edge.GetComponent<SendMissionEventObject>()?.m_EventName=="event_cutRopes"){
+                    var t=edge.transform;
+                    var point=t.InverseTransformPoint(handPosition)-edge.center;
+                    var half=edge.size*.5f;
+                    var meters=Abs(t.lossyScale);
+                    var gap=Vector3.Scale(half-Abs(point),meters);
+                    var edgeDistance=Mathf.Max(0f,Mathf.Min(gap.x,Mathf.Min(gap.y,gap.z)));
+                    distance=edgeDistance*edgeDistance;
+                }
+#endif
                 if (distance < best)
                 {
                     best = distance;
@@ -5416,13 +5733,36 @@ public sealed partial class CoreMod : MelonMod
 
     public override void OnSceneWasLoaded(int buildIndex, string sceneName)
     {
+#if WINTERMUTE
+        try{ClearStoryPair();replyFault=false;}catch{}
+        CaptiveScene(sceneName??"");
+        if(sceneName is "Empty" or "MainMenu" or "SafeHouseA" or "SafeHouseA_STORY")LeaveCabinFill();
+        if(sceneName=="SafeHouseA_STORY")cabinFillPending=true;
+#endif
+        if(sceneName=="MainMenu" || sceneName=="Empty")EndPractice();
+        ClearMealDissolve();
+        ClearSaveTime();
+        ClearDressing();
+        ClearSatchel();
+#if !WINTERMUTE
+        ClearAnimalHold();
+#endif
+        LeaveRope();
+        ClearReach();
+        StopJournalWatch();
+        ResetTorchContact();
+        CancelGrate();
         SupportScene();
+        SupportNote(sceneName=="Empty"?"boundary=intermediate":"boundary=load");
         try{RestoreLooseWood();}catch{}
         ReleaseRetiredMatchParts(true);
+        SupportNote("boundary=equipment-cleared");
         if(trialEnabled) TrialReset();
+        SupportNote("boundary=rig-cleared");
         ClearP5WeaponSlots();
         RestoreSystemFadeGeometry();
         ClearP5SpatialHud();
+        SupportNote("boundary=hud-cleared");
         if (_flatModeRequested)
         {
             return;
@@ -5492,10 +5832,13 @@ public sealed partial class CoreMod : MelonMod
             ClearStaleInteractionAnchor();
         }
 
+        SupportNote("boundary=bindings-cleared");
         if (!_initializationAttempted && IsSurvivalGameplayScene(sceneName))
         {
             DisarmGameplayBootstrapProbe();
+#if !STORY
             PrepareCommandIndex();
+#endif
         InstallGameplayPatches();
             _initializationAttempted = true;
             LoggerInstance.Msg($"Gameplay scene '{sceneName}' detected; entering VR now.");
@@ -5590,6 +5933,11 @@ public sealed partial class CoreMod : MelonMod
                 return;
             }
 
+            if (inspectJournalFrames)
+            {
+                try { getInstanceProcAddr=JournalSubmission.Observe(getInstanceProcAddr); }
+                catch { /* Leave the native provider unchanged. */ }
+            }
             NativeConfigSetProcAddressPtrAndLoadStage1(getInstanceProcAddr);
             LoggerInstance.Msg($"OpenXR stage-1 dispatch loaded: 0x{getInstanceProcAddr.ToInt64():X}");
 
@@ -5802,6 +6150,8 @@ public sealed partial class CoreMod : MelonMod
 
     public override void OnUpdate()
     {
+        if(journalFocusOwned)CheckJournalFocus();
+        if(inspectJournalFrames)CheckJournalOutput();
         TickSupport();
         if (!_nativeInitialized)
         {
@@ -5879,6 +6229,7 @@ public sealed partial class CoreMod : MelonMod
                 RunFrameStage("post-processing-focus", RepairXrPostProcessingAfterFocus);
                 RunFrameStage("camera-pipeline", EnforceVrCameraPipelineMeasured);
                 RunFrameStage("menu-capture-camera", EnforceMenuCaptureCamera);
+                RunFrameStage("original-arms",ClassicArms,FaultClassicArms);
                 CompleteViewUpdate(coreUpdateStarted);
                 return;
             }
@@ -5886,6 +6237,8 @@ public sealed partial class CoreMod : MelonMod
             RunFrameStage("lantern-movement", MaintainVrLanternMovementFreedom);
             RunFrameStage("post-processing-focus", RepairXrPostProcessingAfterFocus);
             RunFrameStage("motion-controller-rig", UpdateMotionControllerRig);
+            if(heldGrate!=null || settlingGrate!=null || grateLeaf)
+                RunFrameStage("stove-grate",AdvanceGrate,CancelGrate);
             try{CheckLooseWood();}catch{nextBark=float.PositiveInfinity;}
             RunFrameStage("p1-complete-generation-rebind", AdvanceP1GameplayRebind);
             RunFrameStage("p1-local-recovery", AdvanceP1LocalRecovery);
@@ -5897,12 +6250,18 @@ public sealed partial class CoreMod : MelonMod
                 "physical-grab",
                 UpdatePhysicalGrabInteraction,
                 RollbackAllPhysicalGrabsAfterFailure);
+            if(handTrial && !viewOnly)RunFrameStage("surface-contact",ReadBracedHand,LeaveSurface);
             if(pendingVessel)RunFrameStage("inventory-vessel",DeliverInventoryVessel);
             if(IceOwnsDisplay)RunFrameStage("ice-crouch",TryWorkCrouch);
         if(iceHit!=null || iceBorrowed!=null)RunFrameStage("ice-tool",CommitIceSwing,CancelIceHit);
             if(tinderType!=null || flights[0].Item || flights[1].Item) RunFrameStage("fire-flight",FuelTick,ForgetFire);
         if(_leftPhysicalGrab.HeldItem || _rightPhysicalGrab.HeldItem || scoops[0].vessel || scoops[1].vessel || scoops[0].flow.active || scoops[1].flow.active)
             RunFrameStage("held-snow",HeldSnow,ClearSnow);
+        else if(coldSnow.Count>0 && Time.unscaledTime>=nextColdCheck)
+            RunFrameStage("placed-snow",CheckSnow,ClearSnow);
+#if !WINTERMUTE
+        if(snowLoad!=null || snowSave!=null)ResolveSnowRecords();
+#endif
         if(working!=null) RunFrameStage("work-tool",StartWork,StopWork);
         if (_woodChopLab && !workHook) RunFrameStage("physical-wood-chop", CommitWoodChop, ClearWoodChop);
             if (_knifeCutLab || workHook) RunFrameStage("physical-knife-cut", CommitKnifeCut, ClearKnifeCut);
@@ -5913,6 +6272,10 @@ public sealed partial class CoreMod : MelonMod
             RunFrameStage("p3-rt-int-001-evidence", UpdateP3RtInt001EvidenceWindow);
             RunFrameStage("p3-floating-world-evidence", UpdateP3FloatingWorldEvidence);
             RunFrameStage("physical-bow", UpdatePhysicalBowInteraction);
+#if !WINTERMUTE
+            if(!ReferenceEquals(rescuedAnimal,null))
+                RunFrameStage("live-animal",UpdateAnimalHold,ClearAnimalHold);
+#endif
             RunFrameStage("direct-controller-actions", UpdateDirectControllerActions);
             RunFrameStage("grip-calibration", UpdateGripCalibrationControls);
             RunFrameStage("p2-fx-evidence", CaptureP2FxEvidenceIfReady);
@@ -6200,6 +6563,7 @@ public sealed partial class CoreMod : MelonMod
         _p3RtInt001EvidenceGear = null;
     }
 
+#if !WINTERMUTE
     private static string DescribeP3Interaction(Il2CppTLD.Interactions.IInteraction interaction)
     {
         if (interaction == null)
@@ -6218,6 +6582,7 @@ public sealed partial class CoreMod : MelonMod
             return "fault";
         }
     }
+#endif
 
     private static string DescribeP3GearPredicates(GearItem gear)
     {
@@ -6234,7 +6599,11 @@ public sealed partial class CoreMod : MelonMod
                 + $"dummy={gear.IsDummy()}:attached={gear.IsAttachedToPlacePoint()}:"
                 + $"active={gear.gameObject.activeInHierarchy}:layer={gear.gameObject.layer}:"
                 + $"spray={gear.m_SprayPaintCan != null}:stackable={gear.m_StackableItem != null}:"
+#if !WINTERMUTE
                 + $"gearData={SafeObjectId(gear.GearItemData)}";
+#else
+                + $"gear={SafeObjectId(gear)}";
+#endif
         }
         catch
         {
@@ -6339,9 +6708,13 @@ public sealed partial class CoreMod : MelonMod
             }
             try
             {
+#if !WINTERMUTE
                 interactionState = $"active={DescribeP3Interaction(currentPlayer.ActiveInteraction)},"
                     + $"forced={currentPlayer.m_IsForcedInteractionActive},"
                     + $"hold={currentPlayer.m_IsHoldInteractionActive}";
+#else
+                interactionState = $"hold={currentPlayer.IsClickHoldActive()}";
+#endif
             }
             catch
             {
@@ -7541,6 +7914,7 @@ public sealed partial class CoreMod : MelonMod
         pm ? Mathf.Clamp(Mathf.Max(4f,lastNativePlacementRange,pm.m_DefaultPlacementDistance,
             pm.m_PlacementDistance,pm.m_PlacementDistanceFar),4f,8f) : lastNativePlacementRange;
 
+#if !WINTERMUTE
     private bool TryPointAtDecoration(bool right, out GameObject target, out RaycastHit hit)
     {
         target = null;
@@ -7584,6 +7958,7 @@ public sealed partial class CoreMod : MelonMod
         }
         return true;
     }
+#endif
 
     private void UpdateDirectControllerActions()
     {
@@ -7594,20 +7969,29 @@ public sealed partial class CoreMod : MelonMod
         // currently owned by either VR hand and never invokes TLD's generic light
         // cycling, which can silently swap to a flare.
         var worldGameplay = !_menuWasOpen
+#if STORY
+            && !ScriptOwnsHands()
+#endif
             && !_inspectModeActive
             && !IsGameObjectActive(_menuQuad);
         var leftOwnsItem = HandOwnsItem(_leftPhysicalGrab);
         var rightOwnsItem = HandOwnsItem(_rightPhysicalGrab);
 
+#if !WINTERMUTE
         UpdateFurnishAction(worldGameplay);
+#endif
         if (worldGameplay) {
             ProcessTrackedDeviceButton();
             if (_leftPhysicalGrab.NativeEquippedItem?.m_TorchItem!=null) CheckTorchContact(_leftPhysicalGrab);
             if (_rightPhysicalGrab.NativeEquippedItem?.m_TorchItem!=null) CheckTorchContact(_rightPhysicalGrab);
         }
 
+#if !WINTERMUTE
         if (worldGameplay && _rightPrimaryButton.PressedThisFrame &&
             GameManager.GetPlayerManagerComponent()?.GetControlMode()!=PlayerControlMode.SafehouseCustomization)
+#else
+        if (worldGameplay && _rightPrimaryButton.PressedThisFrame)
+#endif
         {
             if (IsHandHoldingFlashlight(_rightPhysicalGrab))
             {
@@ -7658,7 +8042,7 @@ public sealed partial class CoreMod : MelonMod
 
     private static bool HandOwnsItem(PhysicalHandGrabState hand)
     {
-        return hand?.HeldItem != null || hand?.NativeEquippedItem != null;
+        return hand?.CarryingPack==true || hand?.HeldItem != null || hand?.NativeEquippedItem != null;
     }
 
     private static bool IsHandHoldingFlashlight(PhysicalHandGrabState hand)
@@ -7964,8 +8348,10 @@ public sealed partial class CoreMod : MelonMod
                 // Controller distance supplies the actual release fraction and
                 // direction; this speed parameter prevents an instant full-speed
                 // animation while the real hand has barely begun drawing.
+#if !WINTERMUTE
                 GameManager.GetPlayerAnimationComponent()?.SetParameterBowSpeedModifier(
                     Mathf.Lerp(0.08f, 1f, _physicalBow.DrawFraction));
+#endif
             }
             catch
             {
@@ -8439,8 +8825,12 @@ public sealed partial class CoreMod : MelonMod
         {
             if (_physicalBow.ArrowGear?.m_ArrowItem != null)
             {
+#if !WINTERMUTE
                 _physicalBow.ArrowGear.m_ArrowItem.Fire(
                     bow.GetBowDamageModifier());
+#else
+                _physicalBow.ArrowGear.m_ArrowItem.Fire();
+#endif
             }
         }
         catch (Exception exception)
@@ -8499,7 +8889,9 @@ public sealed partial class CoreMod : MelonMod
                 // can initialize it while parented to Player; unparenting the
                 // cancelled real arrow does not refresh that cache. Reuse the
                 // native active/not-Player initializer for this loose world Gear.
+#if !WINTERMUTE
                 arrow.InitializeInteraction();
+#endif
             }
             catch (Exception exception)
             {
@@ -8525,7 +8917,11 @@ public sealed partial class CoreMod : MelonMod
             arrow.ToggleColliders(true);
             if (!arrow.m_InPlayerInventory)
             {
+#if !WINTERMUTE
                 inventory?.AddGear(arrow,enableNotificationFlag: false);
+#else
+                inventory?.AddGear(arrow.gameObject,enableNotificationFlag:false);
+#endif
             }
             if (arrow.m_InPlayerInventory)
             {
@@ -9310,7 +9706,9 @@ public sealed partial class CoreMod : MelonMod
             AbortContainerPreviewForSceneChange();
             return false;
         }
+#if !WINTERMUTE
         container.StopSearchAudio();
+#endif
         container.m_SearchInProgress = false;
         ArmContainerPreviewInputGuard(_containerPreview);
         LoggerInstance.Msg(
@@ -9344,6 +9742,7 @@ public sealed partial class CoreMod : MelonMod
         }
     }
 
+#if !WINTERMUTE
     private bool IsOwnedContainerInteraction(ContainerInteraction interaction)
     {
         if (interaction == null || _containerPreview == null)
@@ -9361,6 +9760,7 @@ public sealed partial class CoreMod : MelonMod
             return false;
         }
     }
+#endif
 
     private bool IsOwnedContainerInteractionTarget(GameObject target)
     {
@@ -9370,12 +9770,14 @@ public sealed partial class CoreMod : MelonMod
         }
         try
         {
+#if !WINTERMUTE
             var interaction = target.GetComponentInParent<ContainerInteraction>()
                 ?? target.GetComponentInChildren<ContainerInteraction>(true);
             if (IsOwnedContainerInteraction(interaction))
             {
                 return true;
             }
+#endif
             return IsOwnedContainerPreview(target.GetComponentInParent<Container>());
         }
         catch
@@ -9388,6 +9790,7 @@ public sealed partial class CoreMod : MelonMod
     {
         _containerPreviewAwaitingTriggerRelease = _leftTriggerHeld || _rightTriggerHeld;
         ClearWorldInteractionTriggerLatches();
+#if !WINTERMUTE
         if (session?.Container != null)
         {
             foreach (var interaction in session.Container
@@ -9399,12 +9802,14 @@ public sealed partial class CoreMod : MelonMod
                 }
             }
         }
+#endif
         LoggerInstance.Msg(
             $"CONTAINER-INPUT-GUARD armed container={SafeObjectName(session?.Container?.gameObject)}, "
             + $"awaitingTriggerRelease={_containerPreviewAwaitingTriggerRelease}; "
             + "the active preview item now outranks and replaces its source container as the interaction subject.");
     }
 
+#if !WINTERMUTE
     private void SuppressRepeatedOwnedContainerInput(
         ContainerInteraction interaction,
         string path)
@@ -9429,6 +9834,7 @@ public sealed partial class CoreMod : MelonMod
                 + "no second search or opening animation was started.");
         }
     }
+#endif
 
     private void UpdateContainerPreviewState()
     {
@@ -9633,7 +10039,11 @@ public sealed partial class CoreMod : MelonMod
                     basisBounds,broadClothingPreview,
                     string.Equals(SafeGearName(gear,null),"GEAR_KetchupChips",StringComparison.Ordinal)));
         }
+#if !WINTERMUTE
         gear.CanInteract = true;
+#else
+        gear.SetInteractive(true,false);
+#endif
         gear.ToggleColliders(true);
         var body = gear.GetComponent<Rigidbody>();
         if (body != null)
@@ -9969,7 +10379,11 @@ public sealed partial class CoreMod : MelonMod
             gear.transform.SetParent(null,worldPositionStays: true);
             gear.ResetLocalScale();
             gear.transform.SetPositionAndRotation(position,rotation);
+#if !WINTERMUTE
             gear.CanInteract = true;
+#else
+            gear.SetInteractive(true,false);
+#endif
             gear.ToggleColliders(true);
             gear.EnablePhysics();
             var body = gear.GetComponent<Rigidbody>();
@@ -10112,7 +10526,11 @@ public sealed partial class CoreMod : MelonMod
         try
         {
             session.CommitNativeSearchState();
+#if !WINTERMUTE
             session.Container?.BeginContainerClose();
+#else
+            session.Container?.Close();
+#endif
         }
         catch (Exception exception)
         {
@@ -10413,6 +10831,9 @@ public sealed partial class CoreMod : MelonMod
             return false;
         }
 
+#if WINTERMUTE
+        // Legacy InitLabelsForGear resolves the HUD from InterfaceManager.
+#else
         var initLabelsForGear = typeof(PlayerManager).GetMethod(
             "InitLabelsForGear",            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,            binder: null,            types: new[] { typeof(Panel_HUD) },            modifiers: null);
         var updateInspectGear = typeof(PlayerManager).GetMethod(
@@ -10424,6 +10845,7 @@ public sealed partial class CoreMod : MelonMod
             return false;
         }
 
+#endif
         var previousPickupGear = _physicalItemInfoNativePlayerManager.m_PickupGearItem;
         var previousGear = _physicalItemInfoNativePlayerManager.m_Gear;
         var previousInspect = _physicalItemInfoNativePlayerManager.m_Inspect;
@@ -10472,26 +10894,42 @@ public sealed partial class CoreMod : MelonMod
             // not replace the prefab's development defaults.
             // TLD's own pickup flow first initializes every label/icon for the
             // current m_PickupGearItem and only then performs the update.
+#if WINTERMUTE
+            _physicalItemInfoNativePlayerManager.InitLabelsForGear();
+#else
             initLabelsForGear.Invoke(
                 _physicalItemInfoNativePlayerManager,                new object[] { _physicalItemInfoNativeHud });
+#endif
             if (ShouldLogP3StoneVerboseDiagnostic(gear))
             {
                 LoggerInstance.Msg(
                     $"ITEM-INFO-STAGE native-init-complete gear={gear.name}#{gear.GetInstanceID()}.");
             }
+#if WINTERMUTE
+            // Do not call the parameterless UpdateInspectGear here. It also
+            // consumes interact and can transfer the item during a label preview.
+#else
             updateInspectGear.Invoke(
                 _physicalItemInfoNativePlayerManager,                new object[] { _physicalItemInfoNativeHud });
+#endif
             if (ShouldLogP3StoneVerboseDiagnostic(gear))
             {
                 LoggerInstance.Msg(
                     $"ITEM-INFO-STAGE native-update-complete gear={gear.name}#{gear.GetInstanceID()}.");
             }
 
+#if !WINTERMUTE
             var gearData = gear.GearItemData;
+#endif
             var localizedTitle = gear.DisplayNameWithCondition;
             var localizedDescription = gear.Description;
+#if !WINTERMUTE
             var titleLocId = gearData?.DisplayNameLocID ?? string.Empty;
             var descriptionLocId = gearData?.DescriptionLocID ?? string.Empty;
+#else
+            var titleLocId=gear.m_LocalizedDisplayName?.m_LocalizationID ?? string.Empty;
+            var descriptionLocId=gear.m_LocalizedDescription?.m_LocalizationID ?? string.Empty;
+#endif
             var nativeTitle = _physicalItemInfoNativeHud.m_InspectMode_Title?.text ?? string.Empty;
             var nativeDescription = _physicalItemInfoNativeHud.m_InspectMode_Description?.text ?? string.Empty;
             if (string.IsNullOrWhiteSpace(localizedTitle)
@@ -10616,7 +11054,11 @@ public sealed partial class CoreMod : MelonMod
             {
                 LoggerInstance.Msg(
                     $"ITEM-INFO-BIND gear={gear.name}#{gear.GetInstanceID()}, "
+#if !WINTERMUTE
                     + $"gearData={gearData?.name ?? "<none>"}, "
+#else
+                + $"gear={gear.name}, "
+#endif
                     + $"nameLocId={titleLocId}, name={CompactLogText(localizedTitle)}, "
                     + $"descriptionLocId={descriptionLocId}, description={CompactLogText(localizedDescription)}, "
                     + $"pickupGear={_physicalItemInfoNativePlayerManager.m_PickupGearItem?.name}#"
@@ -10664,10 +11106,14 @@ public sealed partial class CoreMod : MelonMod
             hud.m_InspectModeDetailsGrid?.gameObject,
             hud.m_InspectMode_StatDetails?.gameObject,
             hud.m_InspectMode_InspectPrompts,
+#if !WINTERMUTE
             hud.m_InspectMode_ButtonLayout?.gameObject,
+#endif
             hud.m_InspectMode_Take?.gameObject,
             hud.m_InspectMode_PutBack?.gameObject,
+#if !WINTERMUTE
             hud.m_InspectMode_SecondaryAction?.gameObject,
+#endif
             hud.m_InspectMode_Equip?.gameObject,
             hud.m_Button_InspectModePutBack_Mac,
             hud.m_Button_InspectModePutBack_PC
@@ -12127,6 +12573,11 @@ public sealed partial class CoreMod : MelonMod
         PhysicalHandGrabState otherHand)
     {
         ObserveP5ManualHandTracking(hand,tracked&&anchor!=null,grip);
+#if !WINTERMUTE
+        // The native live-animal state owns its own release. Do not let a
+        // second grip transfer its temporary placeholder like normal gear.
+        if(rescuedAnimal && (hand.Right==rescuedRight || !HandOwnsItem(hand)))return;
+#endif
         if(!tracked || !anchor){ResetSlotHold();CancelMountEdit();}
         if (!tracked || anchor == null)
         {
@@ -12136,6 +12587,20 @@ public sealed partial class CoreMod : MelonMod
             return;
         }
 
+#if WINTERMUTE
+        // Keep the mission ray and its saw interaction available. New grip
+        // pickups must wait until the native cut-ropes event has completed.
+        if(inPrologue && IsFreeInteractionHand(hand) && StillBound()){
+            ClearPhysicalGrabHover(hand);
+            return;
+        }
+#endif
+        if(satchel!=null && TouchPack(hand,anchor,grip))return;
+        // A technical pack reserves the left shoulder. Without it, let
+        // an assigned left weapon keep its shortcut. Trigger+grip always draws the bag.
+        if(handTrial && grip.PressedThisFrame && ((hand.Right?_rightTriggerHeld:_leftTriggerHeld) ||
+           (!hand.Right && (technicalStrap || !_p5WeaponSlots[3].Gear))) &&
+           slotWait==null && !editMount.HasValue && PullPack(hand,anchor,grip))return;
         if(!holsterEditFault && (slotWait!=null || editMount.HasValue || grip.PressedThisFrame)){
             try{
                 if(HoldHolster(hand,otherHand,anchor,ref grip)){ClearPhysicalGrabHover(hand);return;}
@@ -12161,10 +12626,14 @@ public sealed partial class CoreMod : MelonMod
         // after its native progress callback has already returned.
         if(hand!=_p5MouthHand && hand.HeldItem is {} pending && !pending && !hand.NativeEquippedItem)
             hand.Clear();
+#if !WINTERMUTE
         if(UseHandset(hand,anchor,grip))return;
+#endif
         if(grip.PressedThisFrame && !HandOwnsItem(hand) && anchor && TryDisplayPickup(hand,anchor))return;
-        try{if(TryEmberGrip(hand,anchor,grip))return;}catch{pulling=grateHand=null;heldGrate=null;}
+        try{if(TryEmberGrip(hand,anchor,grip))return;}catch{pulling=null;CancelGrate();}
+#if !WINTERMUTE
         if (TryMoveSafehouseDecoration(hand, grip)) return;
+#endif
         grip=ResolveP5RoundHoldInput(hand,grip);
         if(_p5AmmoPouch?.ReservedRound!=null&&_p5AmmoPouch.ReservedHand==hand
             &&hand.HeldItem==_p5AmmoPouch.ReservedRound)triggerPressed=false;
@@ -12194,10 +12663,12 @@ public sealed partial class CoreMod : MelonMod
             return;
         }
         if (!StoneWindup(hand) && TryBodyPocket(hand,otherHand,anchor,grip)) return;
+        try{if(TryChestLight(hand,otherHand,anchor,grip))return;}catch(Exception e){HideChestLight();LoggerInstance.Warning("Chest light disabled: "+e.Message);}
         if (TryP5AmmoPouchGrip(hand,otherHand,anchor,grip)) return;
         if (TryUpdateP5RifleSupport(hand,otherHand,anchor,grip)) return;
         if (TryP5WeaponSlotGrip(hand,otherHand,anchor,grip)) return;
         if (TryP5UtilityGrip(hand,otherHand,anchor,grip)) return;
+        if (handTrial && PullPack(hand,anchor,grip))return;
         if (TrialDressingEnabled) {
             if (!P5SmallTriggerState(hand.Right).Held) TryTrialStrip(hand,otherHand,anchor,grip);
         } else if (TryP5PhysicalHandGarmentRemoval(hand,otherHand,anchor,grip)) return;
@@ -12260,7 +12731,11 @@ public sealed partial class CoreMod : MelonMod
             if (hand.NativeGripLatched && grip.ReleasedThisFrame)
             {
                 if(hand.NativeEquippedItem.m_CantDropItem &&
+#if !WINTERMUTE
                    (hand.NativeEquippedItem.m_GunItem?.m_GunType==GunType.Camera || hand.NativeEquippedItem.m_HandheldShortwaveItem)){
+#else
+            hand.NativeEquippedItem.m_HandheldShortwaveItem){
+#endif
                     StowNativeEquippedGrab(hand);
                     return;
                 }
@@ -12291,6 +12766,7 @@ public sealed partial class CoreMod : MelonMod
         if (hand.HeldItem != null)
         {
             if(grip.Held)hand.WaitForRecoveryGrip=false;
+            if(grip.Held && PullingItem(hand))return;
             if(triggerPressed){
                 try{if(TryHeldExamine(hand,otherHand,anchor))return;}
                 catch(Exception ex){LoggerInstance.Warning($"Held action: {ex.GetType().Name}");return;}
@@ -12298,7 +12774,7 @@ public sealed partial class CoreMod : MelonMod
             if (TryP5AutomaticMouthGesture(hand)) return;
             UpdateBackpackTarget(hand,anchor.position);
 
-            if (triggerPressed && TryToggleNativeAlternateGrip(hand))
+            if (triggerPressed && (TurnKnife(hand) || TryToggleNativeAlternateGrip(hand)))
             {
                 return;
             }
@@ -12346,12 +12822,16 @@ public sealed partial class CoreMod : MelonMod
             }
         }
 
+        // A rejected distance attempt must not affect a later direct grab.
+        ReachFor(hand).Item=null;
         var candidate = GetPhysicalGrabCandidateForCurrentFrame(
             hand,            anchor,            otherHand.HeldItem);
         if (!candidate && grip.PressedThisFrame && vrPrefs.ReachExtra>0f)
             candidate = TryReachPickup(hand,anchor,otherHand.HeldItem);
         if (!candidate && grip.PressedThisFrame && hand.TouchingItemId == 0)
             candidate = TryLowPickup(hand,anchor,otherHand.HeldItem);
+        if (!candidate && grip.PressedThisFrame && grip.Held && hand.TouchingItemId==0)
+            candidate=TryDistanceGrab(hand,anchor);
         var candidateId = candidate == null ? 0 : candidate.GetInstanceID();
 
         // Preserve an intentional squeeze which has already reached this exact
@@ -12412,7 +12892,14 @@ public sealed partial class CoreMod : MelonMod
                 hand,                anchor,                grip,                candidate,                hand.Right
                     ? _rightP3GrabEvidenceSequence
                     : _leftP3GrabEvidenceSequence);
-            BeginPhysicalGrabAt(hand,anchor,candidate,false,autoNativeEquipCandidate,hand.HoveredContact);
+            try
+            {
+                BeginPhysicalGrabAt(hand,anchor,candidate,false,autoNativeEquipCandidate,hand.HoveredContact);
+            }
+            finally
+            {
+                if (hand.HeldItem != candidate) ReachFor(hand).Item=null;
+            }
             if (containerPreviewCandidate
                 && !CommitCurrentContainerPreviewTakeAfterGrab(candidate,hand))
             {
@@ -12529,6 +13016,7 @@ public sealed partial class CoreMod : MelonMod
         }
 
         var directToolActive = givingHand.DirectToolActive;
+        var turn=givingHand.Turn;
         givingHand.GripIntentUntil=0f;
         givingHand.ContactGripItemId=0;
         var receive = HasContactGrip(gear) || givingHand.KeepTouch ? ReceivingPalm(receivingHand) : null;
@@ -12547,6 +13035,11 @@ public sealed partial class CoreMod : MelonMod
         if (receivingHand.HeldItem == gear)
         {
             receivingHand.DirectToolActive = directToolActive;
+            if(turn.Duration>0 && !receivingHand.KeepTouch && IsKnifeForCut(gear)){
+                turn.From=turn.To;
+                turn.Start=Time.unscaledTime;
+                receivingHand.Turn=turn;
+            }
             PulseControllerHaptics(receivingHand.Right,0.3f,0.055f);
             LoggerInstance.Msg(
                 $"Physical hand-off: {gear.name} moved to the "
@@ -12930,7 +13423,11 @@ public sealed partial class CoreMod : MelonMod
             pendingTin=borrowed;
             pm.UseInventoryItem(gear,false);
         }else{
+#if !WINTERMUTE
             examine.SetGearItem(gear);
+#else
+            examine.m_GearItem=gear;
+#endif
             examine.Enable(true,ComingFromScreenCategory.NotUI);
             if(cloth && examine.IsEnabled() && examine.CanHarvest())examine.OnSelectHarvestButton();
         }
@@ -13268,10 +13765,11 @@ public sealed partial class CoreMod : MelonMod
             return false;
         }
 
-        return CommitHeldItemToInventory(hand, gear, anchor, doorTransfer: false);
+        return CommitHeldItemToInventory(hand, gear, anchor, doorTransfer: false, showStored: true);
     }
 
-    private bool CommitHeldItemToInventory(PhysicalHandGrabState hand, GearItem gear, Transform anchor, bool doorTransfer)
+    private bool CommitHeldItemToInventory(PhysicalHandGrabState hand, GearItem gear, Transform anchor,
+        bool doorTransfer, bool showStored = false)
     {
         PlayerManager playerManager;
         try { playerManager = GameManager.GetPlayerManagerComponent(); }
@@ -13333,7 +13831,16 @@ public sealed partial class CoreMod : MelonMod
                 }
                 CompleteHeldPhysicalItemNativeStow(hand,gear,gearId);
                 CaptureP3RtInt001Evidence("physical-stow-hand-owner-cleared");
-                if (!doorTransfer) PulseControllerHaptics(hand.Right,0.36f,0.065f);
+                if (!doorTransfer) {
+                    PulseControllerHaptics(hand.Right,0.36f,0.065f);
+                }
+                if (showStored) {
+                    lesson.Stored(gearId);
+                    try{
+                        string stored=Localization.Language=="German"?"Verstaut":"Stored";
+                        QueueP5SupplementalNotice(stored,1.3f,false,null,stored:true);
+                    }catch{ /* The inventory already owns the item. */ }
+                }
                 LoggerInstance.Msg(
                     $"P3-PHYSICAL-STOW-ATOMIC gear={gearName}#{gearId},"
                     + $"hand={(hand.Right ? "right" : "left")},nativeAccepted=True,"
@@ -13805,20 +14312,22 @@ public sealed partial class CoreMod : MelonMod
         {
             var isContainerPreview = Instance?.IsActiveContainerPreviewGear(gear) == true;
             if(!isContainerPreview && (gear.m_LockedInContainer || ClosedGearCover(gear)))return false;
-            
+
             var looseWorldCandidate = !gear.m_InPlayerInventory
                 && (!gear.IsInsideContainer() || isContainerPreview)
                 && !gear.m_CantDropItem
                 && !gear.IsDummy()
                 && !gear.IsAttachedToPlacePoint()
                 && gear.AllowedInInventory();
+#if !WINTERMUTE
             if (looseWorldCandidate && !gear.CanInteract)
             {
                 // In a conversation or during a meal, the native hover belongs
                 // to that action. A fresh grip can reach a loose prop before
                 // SetCurrentInteraction has initialized its interaction cache.
                 if (hand != null && !isContainerPreview && (hand.Right ? _rightGripButton : _leftGripButton).PressedThisFrame
-                    && (AtVrRadio || MealInWorld || IsReadableCover(StockBookSource(gear.name))) && handset?.Hand != hand
+                    && (AtVrRadio || MealInWorld || IsReadableCover(StockBookSource(gear.name)) ||
+                        CanPrimeLoosePot(hand,gear)) && handset?.Hand != hand
                     && !gear.NonInteractive && !gear.m_CantDropItem && !gear.IsInsideContainer()
                     && !gear.transform.IsChildOf(GameManager.GetPlayerObject().transform))
                 {
@@ -13828,6 +14337,7 @@ public sealed partial class CoreMod : MelonMod
                 }
                 else InitializeP5NativeRifleCasingInteraction(gear);
             }
+#endif
             return looseWorldCandidate && gear.CanInteract;
         }
         catch
@@ -15137,7 +15647,29 @@ public sealed partial class CoreMod : MelonMod
                 hand.NativeWorldVisualSize = Vector3.zero;
             }
             var keepTouch=surfacePoint.HasValue && KeepTouchedPose(gear,hand,gripProfile);
-            if(keepTouch) SeatSurfaceGrip(hand,anchor,gear,false);
+            // A distant hit gives us the surface, but the object has not yet
+            // touched the palm. Compute the receiving pose before interpolation.
+            if(handTrial && keepTouch && !preserveItemInfoSession &&
+               (gear.name=="GEAR_Skillet" ||
+                (UsesCookingCanGrip(gear) || gear.name=="GEAR_CookingPot" &&
+                    (ReachFor(hand).Item==gear || Vector3.ProjectOnPlane(anchor.position-itemTransform.position,itemTransform.up).sqrMagnitude<.091f*.091f))
+                && GetGripCalibrationPose(gear,hand.Right,false)==null) &&
+               BindUtilityGrip(hand,gear) && hand.UtilityGrip!=null)
+            {
+                // Use the measured handle for a pan or a hand inside the pot.
+                // Keep a deliberate pick at the rim. Preserve the
+                // calibrated grip and all actual hand-to-hand transfers.
+                keepTouch=false;
+                var flight=ReachFor(hand);
+                if(flight.Item!=gear){
+                    flight.Start=itemTransform.position;
+                    flight.Rotation=itemTransform.rotation;
+                    flight.Duration=-1;flight.Flight=default;
+                    flight.PullStartPhase=0;
+                    flight.Item=gear;
+                }
+            }
+            else if(keepTouch) SeatSurfaceGrip(hand,anchor,gear,ReachFor(hand).Item==gear);
             else if(TryP5SingleCartridgeGripPose(gear,anchor,hand.Right,out var cartridgePosition,out var cartridgeRotation))
             {
                 hand.PositionOffset=cartridgePosition;hand.RotationOffset=cartridgeRotation;
@@ -15170,9 +15702,16 @@ public sealed partial class CoreMod : MelonMod
                 var inverseHand = Quaternion.Inverse(tracked.rotation);
                 var original = inverseHand * itemTransform.rotation;
                 SelectWorldHold(hand, localHit, original);
-                float duration = .14f + .12f * Mathf.Clamp01(Quaternion.Angle(original, fit.HandRotation) / 100f);
-                fit.Seating = new PickupBlend(Time.unscaledTime, duration, localHit,
-                    inverseHand * (hit - tracked.position), original);
+                // The distance pull already moves from the original pose to
+                // this contact. A second blend would move the endpoint too.
+                if (ReachFor(hand).Item == gear)
+                    fit.Seating = null;
+                else
+                {
+                    float duration = .14f + .12f * Mathf.Clamp01(Quaternion.Angle(original, fit.HandRotation) / 100f);
+                    fit.Seating = new PickupBlend(Time.unscaledTime, duration, localHit,
+                        inverseHand * (hit - tracked.position), original);
+                }
             }
             if(!keepTouch) ApplyFieldToolFit(hand,gear);
             ClearPhysicalGrabHover(hand);
@@ -16258,8 +16797,10 @@ public sealed partial class CoreMod : MelonMod
             equipped = GameManager.GetPlayerManagerComponent()?.m_ItemInHands;
             // Native big-carry owns its temporary FPH gear for the entire haul.
             // Its marker must never be adopted, stowed or detached as hand inventory.
+#if !WINTERMUTE
             if (equipped != null && Il2CppTLD.BigCarry.BigCarrySystem.Instance is { } carry
                 && carry.m_DummyGearItem == equipped) equipped = null;
+#endif
         }
         catch
         {
@@ -16306,6 +16847,10 @@ public sealed partial class CoreMod : MelonMod
         // left-hand bow/revolver into the default right hand.
         var uiOwner = ResolveP5UiNativeEquipOwner(equipped);
         PhysicalHandGrabState target = TorchOwner(equipped) ?? ResolveP5SlotNativeEquipOwner(equipped) ?? ResolveP5UtilityNativeEquipOwner(equipped) ?? uiOwner ?? ReturnOwner(equipped);
+#if !WINTERMUTE
+        if(rescuedAnimal && equipped.m_WildlifeItem==rescuedAnimal)
+            target=rescuedRight?_rightPhysicalGrab:_leftPhysicalGrab;
+#endif
         if (target == null && _sceneTransitionHandOwnershipPending
             && string.Equals(
                 _sceneTransitionHandOwnershipGearName,
@@ -16602,7 +17147,9 @@ public sealed partial class CoreMod : MelonMod
         // No physics frame, additional inventory owner or fake Gear is created.
         var world=ReleaseNativeEquippedGrabCore(hand,false);
         if(world && !world.m_InPlayerInventory){
+#if !WINTERMUTE
             world.InitializeInteraction();
+#endif
             world.transform.SetPositionAndRotation(controller.position-Vector3.up*.16f,
                 Quaternion.Euler(0,controller.eulerAngles.y,0));
             BeginPhysicalGrab(hand,controller,world,suppressItemInfoPresentation:true);
@@ -17003,13 +17550,17 @@ public sealed partial class CoreMod : MelonMod
             ApplyP5RifleAuthoredFire(hand,ref position,ref rotation);
             ApplyP5RevolverNativeRecoil(hand,ref rotation);
             RecordP5VirtualHandResponse(hand,controller,p5HandResponseBeforePosition,p5HandResponseBeforeRotation,p5HandResponseBeforeRecoilRotation,position,rotation);
+#if !WINTERMUTE
+            if(rescuedAnimal && hand.Right==rescuedRight && hand.NativeEquippedItem.m_WildlifeItem==rescuedAnimal){
+                try{CarryAnimal(hand,visual,ref position,ref rotation,calibration!=null);}
+                catch{animalViewFault=true;animalTwist.Clear();}
+            }
+#endif
             visual.SetPositionAndRotation(position,rotation);
             if(_woodMatch is { } pack && pack.Picker==hand && hand.NativeWoodMatchCarrier &&
             pack.Sequence.Phase==TLDVR.MatchboxLab.MatchPhase.Held)pack.Project(visual);
         hand.NativeWoodMatchFx?.Follow(visual);
-        if(_woodMatch is { HasHead:true } lit && lit.Picker==hand && hand.NativeWoodMatchFx!=null &&
-            lit.Sequence.Phase==TLDVR.MatchboxLab.MatchPhase.Burning)
-            hand.NativeWoodMatchFx.AtTip(visual.TransformPoint(lit.LastHead),_xrWorldCamera?.transform);
+        if(hand.NativeWoodMatchFx!=null)AlignMatchFlame(hand,visual);
             UpdateP5RevolverEffects(hand);
             AlignP5NoiseWick(hand);
             SynchronizeNativePortableLightVisuals(hand);
@@ -17122,8 +17673,13 @@ public sealed partial class CoreMod : MelonMod
             // update. Refresh the equipped-item actions without entering TLD's
             // flat inspect flow. InitLabelsForGear is invalid on this path: it
             // throws and recreates the unwanted Take/Leave labels.
+#if !WINTERMUTE
             playerManager.UpdateHUDText(panel);
             playerManager.RefreshGamepadPrompts(panel);
+#else
+            playerManager.UpdateHUDText();
+            playerManager.RefreshGamepadPrompts();
+#endif
             return true;
         }
         catch (Exception exception)
@@ -17150,9 +17706,15 @@ public sealed partial class CoreMod : MelonMod
             // Explicitly remove the equipped-item action labels so neither weapon
             // prompts nor the flat-screen Take/Leave prompt remain attached to an
             // item that is now loose in the world.
+#if !WINTERMUTE
             playerManager.SetActiveAllLabels(panel,false);
             playerManager.UpdateHUDText(panel);
             playerManager.RefreshGamepadPrompts(panel);
+#else
+            playerManager.SetActiveAllLabels(false);
+            playerManager.UpdateHUDText();
+            playerManager.RefreshGamepadPrompts();
+#endif
         }
         catch (Exception exception)
         {
@@ -17263,10 +17825,14 @@ public sealed partial class CoreMod : MelonMod
             panel.m_InspectModeDetailsGrid?.gameObject,
             panel.m_InspectMode_StatDetails?.gameObject,
             panel.m_InspectMode_InspectPrompts,
+#if !WINTERMUTE
             panel.m_InspectMode_ButtonLayout?.gameObject,
+#endif
             panel.m_InspectMode_Take?.gameObject,
             panel.m_InspectMode_PutBack?.gameObject,
+#if !WINTERMUTE
             panel.m_InspectMode_SecondaryAction?.gameObject,
+#endif
             panel.m_InspectMode_Equip?.gameObject
         };
         foreach (var root in roots.Concat(
@@ -17735,6 +18301,11 @@ public sealed partial class CoreMod : MelonMod
                     hand.NativeLanternLitRenderers.Add(outputRenderer);
                 }
                 hand.NativeDetachedMeshes.Add(mesh);
+#if !WINTERMUTE
+                if(skinned && rescuedAnimal && hand.NativeEquippedItem.m_WildlifeItem==rescuedAnimal){
+                    try{BindLiveAnimal(hand,skinned,sourceProp,mesh);}catch{animalViewFault=true;}
+                }
+#endif
                 if (skinned != null && IsBowGear(hand.NativeEquippedItem))
                 {
                     var binding = new NativeSkinnedMeshBinding(skinned,sourceProp,mesh);
@@ -18816,6 +19387,13 @@ public sealed partial class CoreMod : MelonMod
             position += anchor.rotation * calibration.Position;
             rotation *= Quaternion.Euler(calibration.Euler);
         }
+        if (hand.Turn.Duration>0f && hand.Turn.Value is var turn && turn>0f)
+        {
+            var pivot=rotation*hand.Turn.Offset;
+            position+=rotation*(hand.Turn.Back*turn+hand.Turn.Clearance*Mathf.Sin(Mathf.PI*turn));
+            rotation*=Quaternion.AngleAxis((hand.Right?168f:-168f)*turn,hand.Turn.Axis);
+            position+=pivot-rotation*hand.Turn.Offset;
+        }
     }
 
     private void FollowHeldPhysicalItem(PhysicalHandGrabState hand, Transform anchor)
@@ -18827,8 +19405,14 @@ public sealed partial class CoreMod : MelonMod
 
         RefreshP5HeldCartridgeModel(hand,anchor);
         ResolveHeldPhysicalPose(hand,anchor,true,out var position,out var rotation);
+        // Unbound handles use the raw anchor instead of the rendered hand.
+        if(_knifeContact is { Set:true } caught && caught.Hand==hand && caught.Gear==hand.HeldItem &&
+            (hand.KeepTouch || hand.UtilityGrip==null || hand.UtilityGrip.Gear!=hand.HeldItem ||
+             hand.UtilityGrip.Hand.PoseRenderer==null) && _sessionFocused && !_menuWasOpen)
+            position+=caught.Resistance;
+        bool pullingFromDistance=FollowDistanceGrab(hand,ref position,ref rotation);
         var displacement = position - hand.Body.position;
-        if (displacement.sqrMagnitude > 0.000001f
+        if (!pullingFromDistance && displacement.sqrMagnitude > 0.000001f
             && Time.realtimeSinceStartup >= hand.NextImpactHapticAt)
         {
             try
@@ -18852,7 +19436,7 @@ public sealed partial class CoreMod : MelonMod
                             Mathf.Lerp(0.1f, 0.48f, Mathf.InverseLerp(0.55f, 5f, speed)),
                             0.035f);
                     }
-                    if (hand.DirectToolActive && speed >= DirectToolMinimumSwingSpeed)
+                    if (hand.DirectToolActive && !hand.Turn.Moving && speed >= DirectToolMinimumSwingSpeed)
                     {
                         TryApplyDirectToolImpact(hand, hit, speed);
                     }
@@ -18986,7 +19570,11 @@ public sealed partial class CoreMod : MelonMod
         {
             return null;
         }
+#if !WINTERMUTE
         if (gear.m_CantDropItem && (gear.m_GunItem?.m_GunType==GunType.Camera || gear.m_HandheldShortwaveItem))
+#else
+            if (gear.m_CantDropItem && gear.m_HandheldShortwaveItem)
+#endif
         {
             StowNativeEquippedGrab(hand);
             return null;
@@ -19481,6 +20069,8 @@ public sealed partial class CoreMod : MelonMod
         bool pulse = true,
         bool preserveItemInfoSession = false)
     {
+        // An interrupted pull will not reach its final follow update.
+        ReachFor(hand).Item=null;
         var gear = hand.HeldItem;
         var body = hand.Body;
         if (gear == null)
@@ -19973,7 +20563,8 @@ public sealed partial class CoreMod : MelonMod
         {
             guard.CollisionModeRestored = true;
         }
-        guard.CheckRound=PrecisionRound(gear);
+        guard.Vessel=handTrial && gear.m_CookingPotItem && !gear.m_CookingPotItem.IsDummyPot();
+        guard.CheckRound=guard.Vessel || PrecisionRound(gear);
         if(guard.CheckRound)WatchRound(guard);
         _releasedGearGuards[gear.GetInstanceID()] = guard;
     }
@@ -20076,6 +20667,7 @@ public sealed partial class CoreMod : MelonMod
 
     private void ReleaseAllPhysicalGrabs(bool applyVelocity)
     {
+        CancelGrate();
         ReleaseNativeEquippedGrab(_leftPhysicalGrab,applyVelocity);
         ReleaseNativeEquippedGrab(_rightPhysicalGrab,applyVelocity);
         ReleasePhysicalGrab(_leftPhysicalGrab,applyVelocity);
@@ -20170,7 +20762,9 @@ public sealed partial class CoreMod : MelonMod
 
     private void NavigateInventoryTopTabs(bool next)
     {
+#if !WINTERMUTE
         if (_journalPending && Time.frameCount-_journalFromFrame<8) return;
+#endif
         // Body Harvest has its own native tabs and input context.
         var harvest = InterfaceManager.GetPanel<Panel_BodyHarvest>();
         if (harvest != null && harvest.IsEnabled() && InputManager.HasContext(harvest))
@@ -20184,6 +20778,7 @@ public sealed partial class CoreMod : MelonMod
             return;
         }
 
+#if !WINTERMUTE
         // Native tab switches replace Inventory with Clothing/Map/etc.
         // Resolve only the open panel's authored navigation, on this Grip edge.
         var map=InterfaceManager.GetPanel<Panel_Map>();
@@ -20239,6 +20834,9 @@ if(mapOpen){
             break;
         }
         LoggerInstance.Msg($"OpenXR {(next ? "right" : "left")} Grip: inventory top tab {(next ? "next" : "previous")}.");
+#else
+        NavigateStoryStrip(next);
+#endif
     }
 
     public override void OnLateUpdate()
@@ -20286,6 +20884,8 @@ if(mapOpen){
         if(viewOnly)
         {
             RunFrameStage("original-ui", ClassicUi);
+            RunFrameStage("save-time",ShowSaveTime,ClearSaveTime);
+            RunFrameStage("original-arms-layer",PresentClassicArms,FaultClassicArms);
             CompleteViewLate(coreLateUpdateStarted);
             return;
         }
@@ -20306,6 +20906,9 @@ if(mapOpen){
         if(!iceStrikeFault)RunFrameStage("ice-edge",CheckIceSwing,CancelIceHit);
         if(workHook)RunFrameStage("work-edge",CheckWork,StopWork);
         RunFrameStage("native-equipped-visuals",UpdateNativeEquippedWeaponVisuals);
+#if !WINTERMUTE
+        if(liftPreview)RunFrameStage("wildlife-lift",ShowLiftPreview,EndLiftPreview);
+#endif
         RunFrameStage("p5-virtual-weapon-hands",UpdateP5VirtualWeaponHands);
         RunFrameStage("encounter-gear",UpdateEncounterGear,ReleaseEncounterGear);
         RunFrameStage("p5-native-authored-grips",UpdateP5AuthoredGunSkins);
@@ -20313,10 +20916,12 @@ if(mapOpen){
         if(_defenseHand!=null || _joinedDraw || ShowingWolfArms)RunFrameStage("encounter-wrists",DrawJoinedEncounter,LeaveJoinedDraw);
         RunFrameStage("p5-manual-reload-parts",UpdateP5ManualReloadVisuals,ClearP5ManualReload);
         RunFrameStage("p5-physical-flare-cap",UpdateP5FlareIgnitionVisual,ClearP5FlareIgnition);
-        if (_woodMatchLab) RunFrameStage("physical-wood-matches",UpdatePhysicalWoodMatchesVisual,ClearPhysicalWoodMatches);
+            if (_woodMatchLab) RunFrameStage("physical-wood-matches",UpdatePhysicalWoodMatchesVisual,ClearPhysicalWoodMatches);
+            if (ember!=null) RunFrameStage("match-ember",UpdateEmber,ClearEmber);
         RunFrameStage("p5-owned-ammo-pouch",UpdateP5AmmoPouch,ClearP5AmmoPouch);
         RunFrameStage("p5-body-weapon-slots",UpdateP5WeaponSlots,ClearP5WeaponSlots);
         RunFrameStage("p5-utility-chest-slot",UpdateP5UtilitySlot,ClearP5UtilitySlot);
+        RunFrameStage("chest-light",UpdateChestLight,HideChestLight);
         if (trialEnabled) RunFrameStage("full-body-pockets",UpdatePockets,ClearPockets);
         // Full Body is explicitly parked by the user. Keep the established
         // tracked hands; no experimental avatar is loaded or rendered.
@@ -20339,8 +20944,11 @@ if(mapOpen){
         // the VR resolver alternated visibility/alpha writers while Pause or a
         // Breakdown panel was already open.
         RunFrameStage("vr-menus",UpdateVrMenus);
+        RunFrameStage("save-time",ShowSaveTime,ClearSaveTime);
+#if !WINTERMUTE
         if (_traderChoiceRefreshes.Count != 0)
             RunFrameStage("trader-choice-labels", RefreshTraderChoiceTextures, _traderChoiceRefreshes.Clear);
+#endif
         RunFrameStage(
             "interaction-target",            UpdateExtendedInteractionPreview,            ClearStaleInteractionAnchor);
 
@@ -20348,6 +20956,15 @@ if(mapOpen){
         // Apply VR anchoring afterwards, immediately before rendering.
         RunFrameStage("interaction-reticle",UpdateWorldInteraction,ClearStaleInteractionAnchor);
         RunFrameStage("interaction-reticle-fade",UpdatePrimaryReticleFade,ClearStaleInteractionAnchor);
+        RunFrameStage("distance-markers",DrawReach,ClearReachMarkers);
+        if(handTrial && !viewOnly){
+            RunFrameStage("reserve-count",ShowAmmoCount,HideAmmoCount);
+            RunFrameStage("forearm-dressing",UpdateDressing,ClearDressing);
+            RunFrameStage("field-pack",MovePack,ClearSatchel);
+            RunFrameStage("pack-practice",UpdatePractice,PracticeFailure);
+        if(firstPractice)RunFrameStage("first-find",UpdateFind,EndFind);
+        }
+        if(mealDissolving)RunFrameStage("meal-dissolve",DrawMealDissolve,ClearMealDissolve);
         RunFrameStage("pickup-prompt-suppression",SuppressPhysicalPickupInspectPrompts);
         // Optional native item information is the final isolated presentation pass.
         // A destroyed UI wrapper can hide this one panel, never abort weapon, bow,
@@ -20358,10 +20975,14 @@ if(mapOpen){
         RunFrameStage("ice-progress",RefreshIceDisplay,ResetIceDisplay);
         RunFrameStage("ice-pointer",DrawIcePointer);
         RunFrameStage("ice-catch",RefreshIceCatch,ClearIceCatch);
+#if !WINTERMUTE
         RunFrameStage("receiver",FollowHandset,LeaveHandset);
         RunFrameStage("radio-transition",AdvanceRadioTransition);
         RunFrameStage("radio-gaze",PositionRadioOptions,ClearRadioChoices);
         RunFrameStage("radio-subtitles",RefreshRadioLine,ClearRadioLine);
+#else
+        RunFrameStage("story-answers",ShowStoryPair,DisableStoryPair);
+#endif
         RunFrameStage("native-system-fade", UpdateSystemFadeGeometry, RestoreSystemFadeGeometry);
         // TLD can reassert its flat-screen ignition movement lock after our regular
         // Update. Clear it again at the final per-frame synchronization point.
@@ -20644,6 +21265,7 @@ if(mapOpen){
                 instance._trackingOriginCaptured = false;
                 instance._titleAligned = false;
                 instance.InvalidateP5TrackingSpaceBodyFrame();
+                instance.OnStandingSpaceChange();
                 instance._controllerVelocitySampleInitialized = false;
                 instance.LoggerInstance.Msg(
                     "OpenXR application reference space changed; scheduled one intentional tracking-origin recapture.");
@@ -20811,6 +21433,7 @@ if(mapOpen){
         ResetP2BreathEffectState(_p2BreathColdState,"scene-camera-generation-change");
         ResetP2BreathEffectState(_p2BreathVeryColdState,"scene-camera-generation-change");
         ResetP2BreathEffectState(_p2BreathFreezingState,"scene-camera-generation-change");
+        ReleaseAuroraView();
         ReleaseXrDeferredFogPresentation("scene-camera-generation-change");
         ReleaseP2CompositeViewBridge("scene-camera-generation-change");
         ReleaseP2FinalCompositeSourceState();
@@ -21585,6 +22208,9 @@ if(mapOpen){
 
     private void PresentP2NativeBreathInXr(Breath breath)
     {
+#if WINTERMUTE
+        if(!WintermuteParticles.HasSimulationBindings)return;
+#endif
         if (!_sessionStarted
             || breath == null
             || !breath.m_EffectsParented
@@ -23190,7 +23816,11 @@ if(mapOpen){
             var weather=GameManager.GetWeatherComponent();
             float air=weather!=null?weather.GetCurrentTemperature():float.NaN;
             var suppressed=owner.ShouldSuppressBreathEffect();
+#if !WINTERMUTE
             var mask=owner.ShouldSuppressBreathingParticleEffects();
+#else
+        var mask=owner.m_SuppressEffects;
+#endif
             bool warm=air>=owner.m_ColdBreathTempThreshold &&
                 air>=owner.m_VeryColdBreathTempThreshold && air>=owner.m_FreezingBreathTempThreshold;
             int reason=suppressed?1:mask?2:warm?4:0;
@@ -23739,6 +24369,9 @@ if(mapOpen){
 
     private void CaptureP3BreathPreNativeUpdate(Breath breath)
     {
+#if WINTERMUTE
+        if(!WintermuteParticles.HasSimulationBindings)return;
+#endif
         if (!_sessionStarted
             || breath == null
             || _xrWorldCamera == null)
@@ -23816,6 +24449,9 @@ if(mapOpen){
 
     private void CaptureP3BreathPostNativeUpdate(Breath breath)
     {
+#if WINTERMUTE
+        if(!WintermuteParticles.HasSimulationBindings)return;
+#endif
         if (!_sessionStarted
             || breath == null
             || _xrWorldCamera == null
@@ -27167,7 +27803,11 @@ if(mapOpen){
             return $"{GetHierarchyPath(particleSystem.transform)}#{GetSafeUnityObjectInstanceId(particleSystem)}"
                 + $":active={particleSystem.gameObject.activeInHierarchy},playing={particleSystem.isPlaying},"
                 + $"alive={particleSystem.IsAlive(true)},count={particleSystem.particleCount},max={main.maxParticles},"
+#if WINTERMUTE
+                + $"sim=unavailable,root={particleSystem.transform.position}/{particleSystem.transform.eulerAngles},"
+#else
                 + $"sim={main.simulationSpace},root={particleSystem.transform.position}/{particleSystem.transform.eulerAngles},"
+#endif
                 + $"renderer={DescribeP2Renderer(renderer)}";
         }
         catch (Exception exception)
@@ -27246,8 +27886,12 @@ if(mapOpen){
             }
             if (iceStereoProbeKeys.Count >= 12) return;
             var hole = _hoverTarget.GetComponentInParent<IceFishingHole>();
+#if !WINTERMUTE
             var imprint = hole?.m_IceHoleImprint;
             if (!hole || !imprint) return;
+#else
+        if (!hole) return;
+#endif
             var origin = hole.transform.position;
             var offset = camera.transform.position - origin;
             float distance = offset.magnitude;
@@ -27260,7 +27904,11 @@ if(mapOpen){
             var spriteOffset = sprite-origin;
             var left = Camera.MonoOrStereoscopicEye.Left;
             var right = Camera.MonoOrStereoscopicEye.Right;
+#if !WINTERMUTE
             LoggerInstance.Msg($"VR-ICE-STEREO frame={Time.frameCount}, eye={camera.stereoActiveEye}, distance={distance:F3}, planar={planarDistance:F3}, frozen={frozen:F4}, hole={origin:F4}, imprint={imprint.transform.position:F4}, " +
+#else
+            LoggerInstance.Msg($"VR-ICE-STEREO frame={Time.frameCount}, eye={camera.stereoActiveEye}, distance={distance:F3}, planar={planarDistance:F3}, frozen={frozen:F4}, hole={origin:F4}, " +
+#endif
                 $"renderMode={XRSettings.stereoRenderingMode}, reticle={sprite:F4}, reticleDepth={Vector3.Distance(camera.transform.position,sprite):F4}, " +
                 $"reticleOffset=({spriteOffset.x:F4},{spriteOffset.y:F4},{spriteOffset.z:F4}), labelLift={hoverLabelLift:F4}, " +
                 $"holeL={camera.WorldToViewportPoint(origin,left):F5}, holeR={camera.WorldToViewportPoint(origin,right):F5}, " +
@@ -27578,6 +28226,7 @@ if(mapOpen){
                 + $"component={id}, owner={DescribeCamera(globalRt.m_Camera)}, "
                 + $"world={DescribeCamera(globalRt.m_WorldCamera)}, "
                 + $"postLayer={DescribePostProcessLayerReadiness(globalRt.m_WorldPostProcessLayer)}, "
+#if !WINTERMUTE
                 + $"mergedDepth={DescribeUnityObject(globalRt.m_CurrentMergedDepthRenderTexture)}, "
                 + $"worldMotion={DescribeUnityObject(globalRt.m_WorldMotionVectorRenderTexture)}, "
                 + $"worldCommand={DescribeCommandBuffer(globalRt.m_MotionVectors_WorldCamera)}, "
@@ -27585,6 +28234,9 @@ if(mapOpen){
                 + "TLD owns and builds CameraGlobalRT/depth/motion and its native PPv2 "
                 + "generation. TLDVR does not rewrite that source camera or attach its "
                 + "per-camera command buffers to the XR output camera.");
+#else
+                + "Legacy camera targets retained.");
+#endif
         }
         catch (Exception exception)
         {
@@ -27621,19 +28273,23 @@ if(mapOpen){
                 // rebuilt current targets; do not manufacture PPv2 state or share
                 // per-camera command buffers with the XR camera.
                 var cameraEffects = GameManager.GetCameraEffects();
+#if !WINTERMUTE
                 if (cameraEffects != null)
                 {
                     cameraEffects.ForceRefreshImageFilter();
                     _p2NativeFogRefreshes++;
                 }
+#endif
                 _xrPostProcessRebindPending = false;
                 _xrPostProcessRebindReason = "none";
                 LoggerInstance.Msg(
                     "VR-P2-FOG render-ready native image-filter refresh completed "
                     + $"reason={reason}, "
                     + $"globalRt={GetSafeUnityObjectInstanceId(globalRt)}, "
+#if !WINTERMUTE
                     + $"mergedDepth={DescribeUnityObject(globalRt.m_CurrentMergedDepthRenderTexture)}, "
                     + $"worldMotion={DescribeUnityObject(globalRt.m_WorldMotionVectorRenderTexture)}, "
+#endif
                     + $"source={DescribeCamera(sourceLayer.m_Camera)}, "
                     + $"nativeOpaque={DescribeCommandBuffer(sourceLayer.m_LegacyCmdBufferOpaque)}. "
                     + "TLD's CameraEffects performed the refresh; no native PPv2 "
@@ -28756,8 +29412,11 @@ if(mapOpen){
             && _rightWorldInteractionTriggerLatched;
         var leftWorldRelease = _leftTriggerReleasedThisFrame
             && _leftWorldInteractionTriggerLatched;
+#if !WINTERMUTE
         CheckTappedAction();
+#if !WINTERMUTE
         if (switchRight ? rightWorldRelease : leftWorldRelease) waitingSwitch=null;
+#endif
         if(rightWorldRelease && ContinueTappedAction(true)){
             _rightWorldInteractionTriggerLatched=false;
             rightWorldRelease=false;
@@ -28766,6 +29425,7 @@ if(mapOpen){
             _leftWorldInteractionTriggerLatched=false;
             leftWorldRelease=false;
         }
+#endif
         if (rightWorldRelease)
         {
             _rightWorldInteractionTriggerLatched = false;
@@ -29264,6 +29924,7 @@ if(mapOpen){
             rotation=new Quaternion(q.X,q.Y,q.Z,q.W);
         }
         else filter=default;
+        ApplyLoad(anchor,tracked,ref position,ref rotation);
         UpdateControllerAnchor(anchor,tracked,position,rotation);
     }
 
@@ -29299,6 +29960,11 @@ if(mapOpen){
             trackingToWorldRotation = _p0LateWorldBaseRotation * Quaternion.Inverse(_trackingOriginRotation);
             worldPosition = _p0LateWorldBasePosition + trackingToWorldRotation * (localPosition - _trackingOriginPosition);
         }
+#if !STORY
+        if(cutView is {Goal:>0,Fault:false,Contact:not null} work && _sessionFocused &&
+           anchor==(work.Contact.Hand.Right?_rightControllerAnchor:_leftControllerAnchor))
+            worldPosition+=work.Resistance;
+#endif
         anchor.SetPositionAndRotation(worldPosition, trackingToWorldRotation * localRotation);
     }
 
@@ -29399,6 +30065,10 @@ if(mapOpen){
         material = null;
         var shader = Shader.Find("Standard") ?? Shader.Find("Unlit/Color");
         var renderer = proxy.GetComponent<Renderer>();
+#if STORY
+        // A cinematic can create an XR rig before the first hand prefab.
+        if(renderer)renderer.enabled=false;
+#endif
         if (shader != null && renderer != null)
         {
             material = new Material(shader)
@@ -29530,6 +30200,17 @@ if(mapOpen){
         }
     }
 
+#if WINTERMUTE
+    private static bool IsAstridPlayerSkin(SkinnedMeshRenderer source)
+    {
+        if(!source || !source.sharedMesh || source.sharedMesh.subMeshCount!=1 ||
+            !StoryWardrobe.LegacyArms(source.gameObject.name,source.sharedMesh.name,source.sharedMesh.vertexCount))return false;
+        var bones=source.bones;
+        return bones!=null && bones.Length==59 && bones[6] && bones[35] &&
+            bones[6].name=="LeftPalm" && bones[35].name=="RightPalm";
+    }
+#endif
+
     private void ConfigureHandsOnlyPlayerRendering()
     {
         if (_handsOnlyRenderingConfigured || _motionPlayerAnimation?.m_Root == null)
@@ -29585,7 +30266,11 @@ if(mapOpen){
             // have to equal PlayerAnimation.LeftPalm/RightPalm. The reliable signal
             // is an ACTIVE SKINNED hand-region mesh; static Mittens_LOD0 objects are
             // world-loot models and are intentionally excluded here.
-            if (IsFirstPersonHandRegionMesh(rendererName,meshName))
+            if (IsFirstPersonHandRegionMesh(rendererName,meshName)
+#if WINTERMUTE
+                || IsAstridPlayerSkin(skinned)
+#endif
+                )
             {
                 handGeometryRenderers.Add(skinned);
             }
@@ -29692,7 +30377,11 @@ if(mapOpen){
 
         var handCandidates = activeOriginalRenderers
             .Where(renderer => IsFirstPersonHandRegionMesh(
-                    renderer.gameObject.name,                    renderer.sharedMesh?.name ?? string.Empty))
+                    renderer.gameObject.name,                    renderer.sharedMesh?.name ?? string.Empty)
+#if WINTERMUTE
+                || IsAstridPlayerSkin(renderer)
+#endif
+                )
             .Cast<Renderer>()
             .ToArray();
 
@@ -29839,6 +30528,13 @@ if(mapOpen){
 
         var initialObjectCount = _standaloneHandObjects.Count;
         var initialMeshCount = _standaloneHandMeshes.Count;
+#if EPISODE5
+        // Process any authored pair before the tiny under-glove insert.
+        // Look only at this generation, never a previous cached pair.
+        renderers=renderers.OrderBy(r=>r && r.gameObject.name=="Hands_F");
+        bool BuiltGlove(string side) => _standaloneHandObjects.Skip(initialObjectCount)
+            .Any(o=>o && o.name=="TLDVR-"+side+"-Standalone-MESH_AstridGloves");
+#endif
 
         foreach (var renderer in renderers)
         {
@@ -29866,6 +30562,10 @@ if(mapOpen){
                     // Keep baked vertices in renderer-local space; applying scale here
                     // and again through TransformPoint would double-scale some outfits.
                     skinned.BakeMesh(baked,RequiresP5NativeMittensBakeScale(skinned));
+#if EPISODE5
+                    if(baked.vertexCount==208 && StoryWardrobe.GloveInsert(skinned.gameObject.name,
+                       skinned.sharedMesh.name,baked.vertexCount,BuiltGlove("Left"),BuiltGlove("Right")))continue;
+#endif
                     fistBaked = BakeHandPoseSamples(
                         skinned,MotionHandPoseKind.Fist,joinedFingerGlove);
                     indexBaked = BakeHandPoseSamples(
@@ -30181,6 +30881,14 @@ if(mapOpen){
             return;
         }
         var topologyOwned = TryP5NativeHandSide(sourceRenderer,sourceMesh,sourceRight,out var keepVertex);
+#if WINTERMUTE
+        if(sourceMesh.name=="TLDVR-Baked-Astrid_Arms_NoRing"){
+            if(!IsAstridPlayerSkin(GetMotionSkinnedRenderer(sourceRenderer)))return;
+            keepVertex=StoryWardrobe.AstridPalm(vertices.Length,sourceMesh.GetTriangles(0).ToArray(),sourceRight);
+            if(keepVertex==null)return;
+            topologyOwned=true;
+        }
+#endif
         keepVertex ??= new bool[vertices.Length];
         var kept = 0;
         for (var index = 0; index < vertices.Length; index++)
@@ -30558,6 +31266,14 @@ if(mapOpen){
             var sourceName = sourceRenderer?.gameObject?.name ?? string.Empty;
             var meshName = sourceMesh?.name ?? string.Empty;
             var isBareHand = sourceName.IndexOf("barehand",StringComparison.OrdinalIgnoreCase) >= 0
+#if WINTERMUTE
+                // The legacy 2.25 hand has no FPH_BareHands_M prefab. This is
+                // the same measured ungloved source as the wrist cap.
+                // The wrist cap has already added three rows and a centre.
+                || (trialEnabled && sourceName=="Will_Hands" && meshName=="TLDVR-Baked-Will_Hands" &&
+                    vertices.Length==(wristClosure==null?3785:3785+3*24+1) && P5VisibleWornHandGarment()==null)
+                || (sourceName=="Astrid_Arms_NoRing" && meshName=="TLDVR-Baked-Astrid_Arms_NoRing")
+#endif
                 || meshName.IndexOf("barehand",StringComparison.OrdinalIgnoreCase) >= 0
                 // The original female bare renderer/mesh is named Hands_F.
                 // Its already verified mesh-identical prefab supplies identity;
@@ -30567,6 +31283,12 @@ if(mapOpen){
             var handVisual=new MotionHandVisual(
                 handObject,                sideMesh,                vertices,                contactSampleIndices,                fistFrames,                indexFrames ?? new[] { vertices },                thumbFrames ?? new[] { vertices },                fistNormalFrames,                indexNormalFrames,                thumbNormalFrames,                skinnedPoseRenderer,                blendShapeIndices,                targetRight,                isBareHand);
             handVisual.WristClosure=wristClosure;
+#if WINTERMUTE
+            handVisual.LegacyWillWrist=isBareHand && wristClosure!=null &&
+                sourceName=="Will_Hands" && meshName=="TLDVR-Baked-Will_Hands" && vertices.Length==3858;
+            handVisual.LegacyAstridWrist=isBareHand && wristClosure!=null &&
+                sourceName=="Astrid_Arms_NoRing" && meshName=="TLDVR-Baked-Astrid_Arms_NoRing" && vertices.Length==5958;
+#endif
             handVisual.NativeJoinedFingers=IsJoinedFingerGlove(GetMotionSkinnedRenderer(sourceRenderer));
             if(sourceRight==targetRight)
                 handVisual.SkinSource=CaptureP5HandSkinSource(sourceRenderer,keepVertex,inverseHandRotation,geometryCenter,geometryScale);
@@ -30687,8 +31409,20 @@ if(mapOpen){
             AddMotionHandSingleBlendShape(
                 mesh,"TLDVR.Readiness",                readinessVertices,readinessNormals,220f);
 
+#if WINTERMUTE
+            // Legacy GetBlendShapeIndex is an unstripped wrapper that calls a
+            // missing ReadOnlySpan method. Resolve actual names once per bake.
+            var legacyIndices=new Dictionary<string,int>(StringComparer.Ordinal);
+            for(int i=0;i<mesh.blendShapeCount;i++)
+                legacyIndices.Add(mesh.GetBlendShapeName(i),i);
+            indices=new MotionHandBlendShapeIndices(
+                legacyIndices["TLDVR.Fist"],legacyIndices["TLDVR.IndexTarget"],
+                legacyIndices["TLDVR.IndexBaseInverse"],legacyIndices["TLDVR.Thumb"],
+                legacyIndices["TLDVR.ThumbReverse"],legacyIndices["TLDVR.Readiness"]);
+#else
             indices = new MotionHandBlendShapeIndices(
                 mesh.GetBlendShapeIndex("TLDVR.Fist"),                mesh.GetBlendShapeIndex("TLDVR.IndexTarget"),                mesh.GetBlendShapeIndex("TLDVR.IndexBaseInverse"),                mesh.GetBlendShapeIndex("TLDVR.Thumb"),                mesh.GetBlendShapeIndex("TLDVR.ThumbReverse"),                mesh.GetBlendShapeIndex("TLDVR.Readiness"));
+#endif
             return indices.IsValid;
         }
         catch (Exception exception)
@@ -30827,6 +31561,7 @@ if(mapOpen){
         return null;
     }
 
+#if !WINTERMUTE
     private void AlignTravoisGrip(MotionHandVisual visual, bool right, float grip)
     {
         if (grip < 0.5f || visual?.HasNativeWrist != true || _xrWorldCamera == null ||
@@ -30853,6 +31588,7 @@ if(mapOpen){
             Quaternion.Inverse(visual.NativeWristRotation);
         hand.position += target - hand.TransformPoint(visual.NativeWristLocal);
     }
+#endif
 
     private void UpdateStandaloneHandPose(GameObject handObject)
     {
@@ -30970,8 +31706,18 @@ if(mapOpen){
         handObject.transform.SetPositionAndRotation(controller.position, controller.rotation * wrist);
         // The bail is aligned to the actual tracked fist by
         // AlignP5LanternHandleGeometry. Keep the display wrist on the IK target.
+#if !WINTERMUTE
         if (heldGear == null && woodBox == null) AlignTravoisGrip(visual, right, grip);
+#endif
+        // The exact handle follows the rendered wrist. Apply the resistance
+        // once to that common point, never to the controller or carcass.
+        if(_knifeContact is { Set:true } caught && caught.Hand==physicalHand && caught.Gear==heldGear &&
+           _sessionFocused && !_menuWasOpen)
+            handObject.transform.position+=caught.Resistance;
         if(_armBlend>0 && right==_boundRight)PlaceCapturedHand(handObject.transform,visual,right,rotationOffset);
+        if(heldGear==null && handTrial && !viewOnly && (motionRope || RopePresentationActive())){
+            try{PlaceRopeGrip(visual,right);}catch{LeaveRope();ropeHandsFault=true;}
+        }
         var maximumGripPose = heldGear == null
             ? 0.62f
             : Mathf.Clamp01(
@@ -31035,6 +31781,7 @@ if(mapOpen){
             }
             thumbPose = Mathf.Clamp(utility.Channels.z + thumbCalibration, -.5f, 1f);
         }
+#if !WINTERMUTE
         if(handset?.Hand==physicalHand && handset!=null){
                 float curl=Mathf.SmoothStep(0f,1f,(Time.unscaledTime-handset.Picked)/.095f);
                 CupReceiver(visual,controller,curl);
@@ -31042,6 +31789,7 @@ if(mapOpen){
                 triggerPose=.05f+.205f*curl;
                 thumbPose=.06f+.18f*curl;
             }
+#endif
             if(working?.Hand==physicalHand && working?.View!=null){
                 var curl=working.Curl;
                 gripPose=curl.x;triggerPose=curl.y;thumbPose=curl.z;
@@ -31084,8 +31832,50 @@ if(mapOpen){
             triggerPose=.322f;
             thumbPose=.04f;
         }
-        var grabReady = !punching && !(_armBlend>0 && right==_boundRight) && physicalHand.HoveredItemId != 0
+        if(RopeBound(right)){gripPose=.96f;triggerPose=.94f;thumbPose=.69f;}
+#if !WINTERMUTE
+        if(rescuedAnimal && handCalibration==null){
+            bool primary=right==rescuedRight;
+            if(primary || animalTwist.Attached || animalDecision){
+                var curl=WildlifeCurl(primary);
+                gripPose=curl.x;triggerPose=curl.y;thumbPose=curl.z;
+                try{
+                    if(primary)SeatAnimalHand(visual);
+                    else SupportAnimalHead(visual);
+                }catch{animalTwist.Clear();}
+            }
+        }
+#endif
+        var grabReady = !punching && !RopeBound(right) && !(_armBlend>0 && right==_boundRight) && physicalHand.HoveredItemId != 0
             && physicalHand.HeldItem == null && woodBox == null;
+#if !WINTERMUTE
+        if(rescuedAnimal && (right==rescuedRight || animalTwist.Attached || animalDecision))grabReady=false;
+#endif
+#if !STORY
+        // The native panel borrows the tool. A released menu click must
+        // not open the fingers around a still-visible working handle.
+        if(handTrial && !viewOnly && !heldGear && handCalibration==null &&
+           cutView is {Fault:false,Contact:not null} work && work.Contact.Hand==physicalHand &&
+           work.Blade && work.Blade.activeInHierarchy && work.Selected && !punching){
+            var curl=work.Selected.name switch{
+                "GEAR_Hatchet"=>new Vector3(.486f,.486f,.155f),
+                "GEAR_HatchetImprovised"=>new Vector3(.303f,.303f,.036f),
+                "GEAR_Hacksaw"=>new Vector3(.55f,.55f,maximumGripThumbPose),
+                _=>new Vector3(.62f,.62f,.42f)
+            };
+            gripPose=curl.x;triggerPose=curl.y;thumbPose=curl.z;grabReady=false;
+        }
+#endif
+        if(handTrial && !viewOnly && physicalHand.Turn.Duration>0 &&
+           IsKnifeForCut(physicalHand.HeldItem) && !punching && handCalibration==null){
+            float open=physicalHand.Turn.Open;
+            if(open>0f){
+                gripPose=Mathf.Lerp(gripPose,.105f,open);
+                triggerPose=Mathf.Lerp(triggerPose,.07f,open);
+                thumbPose=Mathf.Lerp(thumbPose,-.25f,open);
+                grabReady=false;
+            }
+        }
         UpdateMotionHandPose(
             handObject,            gripPose,            triggerPose,            thumbPose,            grabReady ? 1f : 0f);
     }
@@ -31541,6 +32331,14 @@ if(mapOpen){
         var renderer = controller.GetComponent<Renderer>();
         if (renderer != null)
         {
+#if STORY
+            // The coloured fallback belongs only to controllable gameplay.
+            // Keep the anchors and UI ray available throughout scene loads.
+            if(visible){
+                var pm=GameManager.GetPlayerManagerComponent();
+                visible=pm && pm.GetControlMode()==PlayerControlMode.Normal;
+            }
+#endif
             renderer.enabled = visible;
         }
     }
@@ -31605,7 +32403,9 @@ if(mapOpen){
 
     private void SetupWorldInteraction(Transform hudPanel)
     {
+#if !STORY
         PrepareCommandIndex();
+#endif
         InstallGameplayPatches();
         if (_worldInteractionHolder != null || _hoverText != null
             || _interactionReticles.Count > 0)
@@ -31936,6 +32736,14 @@ if(mapOpen){
         {
             for (var x = 0; x < 32; x++)
             {
+                if(viewOnly){
+                    pixels[y*32+x]=ClassicPointer.Ink(x,31-y) switch {
+                        1=>new Color(.035f,.04f,.05f,1f),
+                        2=>Color.white,
+                        _=>Color.clear
+                    };
+                    continue;
+                }
                 var distance = Vector2.Distance(new Vector2(x,y),new Vector2(15.5f,15.5f));
                 pixels[y * 32 + x] = Color.Lerp(Color.white,new Color(.73f,.80f,.835f,1),distance/14f)
                     *new Color(1,1,1,Mathf.Clamp01(15f-distance));
@@ -32054,15 +32862,15 @@ if(mapOpen){
 
     private float _nextCaptureCheck;
     private void RecoverMenuCapture(){
-        if(viewOnly || !_sessionFocused || !_menuTexture || !_desktopUiCamera ||
+        if(!_sessionFocused || !_menuTexture || !_desktopUiCamera ||
            (Time.frameCount>mapReturnThrough && Time.unscaledTime<_nextCaptureCheck))return;
         _nextCaptureCheck=Time.unscaledTime+(mapSurfaceActive?.15f:.75f);
         try{
             if(!_menuTexture.IsCreated() && !_menuTexture.Create())return;
-            if((mapSurfaceActive || Time.frameCount<=mapReturnThrough) && _menuMaterial && _menuMaterial.mainTexture!=_menuTexture)
+            if(_menuMaterial && _menuMaterial.mainTexture!=_menuTexture)
                 _menuMaterial.mainTexture=_menuTexture;
             if(_desktopUiCamera.targetTexture!=_menuTexture || !_desktopUiCamera.enabled ||
-               _desktopUiCamera.cullingMask!=(1<<MenuCaptureLayer) || _desktopUiCamera.stereoTargetEye!=StereoTargetEyeMask.None ||
+               (!viewOnly && _desktopUiCamera.cullingMask!=(1<<MenuCaptureLayer)) || _desktopUiCamera.stereoTargetEye!=StereoTargetEyeMask.None ||
                _desktopUiCamera.clearFlags!=CameraClearFlags.SolidColor)
                 EnforceMenuCaptureCamera();
         }catch{_nextCaptureCheck=Time.unscaledTime+5f;}
@@ -32075,8 +32883,13 @@ if(mapOpen){
             return;
         }
 
+#if !WINTERMUTE
         if (PresentP5NativeLoading()) { _journalPending=false; return; }
+        if(pendingMapClick!=null)DrainMapClick();
         if(_journalPending)CompleteJournalTransition();
+#else
+        if(PresentP5NativeLoading())return;
+#endif
 
         var menuIsOpen = _menuWasOpen;
         // The fishing timer pauses before inspection and can close between
@@ -32098,10 +32911,17 @@ if(mapOpen){
 
         if (refreshMenuPanels && (menuIsOpen || mapSurfaceActive)) RefreshMapSurface(menuIsOpen);
         if ((menuIsOpen && refreshMenuPanels) || Time.frameCount<=mapReturnThrough) RecoverMenuCapture();
-        if (refreshMenuPanels) SupportPanels(Time.realtimeSinceStartup,menuIsOpen);
+        if (refreshMenuPanels) {
+            SupportPanels(Time.realtimeSinceStartup,menuIsOpen);
+            PresentStatusClock(menuIsOpen);
+        }
         if (refreshMenuPanels && _menuBackdropMaterial && !anchoredFire) {
             // Rest already supplies both an authored vignette and a central panel.
-            var showingRest=menuIsOpen && _vrMenuPanels.Any(s=>s.IsOpen && s.Panel && s.Panel.name=="Panel_Rest");
+            var showingRest=menuIsOpen && _vrMenuPanels.Any(s=>s.IsOpen && s.Panel &&
+                (s.Panel.name=="Panel_Rest" || s.Panel.name=="Panel_Actions"));
+            if (cutView!=null && HarvestInProgress() && menuIsOpen &&
+                !_vrMenuPanels.Any(s=>s.IsOpen && s.Panel && s.Panel.name!="Panel_BodyHarvest" &&
+                    s.Panel.name!="Panel_GenericProgressBar"))showingRest=true;
             if (showingRest!=restBackdropTransparent){
                 _menuBackdropMaterial.color=new Color(0,0,0,showingRest?0f:.72f);
                 restBackdropTransparent=showingRest;
@@ -32122,10 +32942,17 @@ if(mapOpen){
             }
 
             var cameraTransform = _xrWorldCamera.transform;
-            var yaw = Quaternion.Euler(0f,cameraTransform.eulerAngles.y,0f);
+            // Take the initial gaze only once. Tab changes and later head
+            // movements must keep the original world anchor and pointer.
+            bool reading = _vrMenuPanels.Any(s=>s.IsOpen && s.Panel &&
+                s.Panel.name is "Panel_Inventory" or "Panel_Clothing" or "Panel_Crafting" or
+                    "Panel_Map" or "Panel_Log" or "Panel_RecipeBook");
+            if (cutView!=null && handTrial && !viewOnly && _vrMenuPanels.Any(s=>s.IsOpen && s.Panel && s.Panel.name=="Panel_BodyHarvest"))reading=true;
+            var facing = reading ? ReadingAngle(cameraTransform)
+                : Quaternion.Euler(0f,cameraTransform.eulerAngles.y,0f);
             _menuQuad.transform.position =
-                cameraTransform.position + yaw * Vector3.forward * ConfigureVrOverlay();
-            _menuQuad.transform.rotation = yaw;
+                cameraTransform.position + facing * Vector3.forward * ConfigureVrOverlay();
+            _menuQuad.transform.rotation = facing;
             _menuQuad.SetActive(true);
             ResetMenuPointerSmoothing();
             var openPanelNames = string.Join(", ",_vrMenuPanels
@@ -32379,6 +33206,9 @@ if(mapOpen){
             return;
         }
 
+#if !STORY && !WINTERMUTE
+        CheckPlateLook();
+#endif
         var inspectModeActive = _inspectModeActive;
         if (iceCatchOwner!=null || catchPending || !_inspectModeStateInitialized || Time.realtimeSinceStartup >= _nextInspectModeCheckAt)
         {
@@ -32487,6 +33317,28 @@ if(mapOpen){
             }
         }
 
+#if !STORY && !WINTERMUTE
+        // At arm's length the ordinary inspection anchor can lie inside the
+        // stove or beyond the flue. Size this view once on entry, so looking
+        // across the pipes will not pump the card back and forth in depth.
+        if (handTrial && !viewOnly && !IsIceCatch)
+        {
+            try
+            {
+                var player = GameManager.GetPlayerManagerComponent();
+                var vessel = player ? player.m_CookingPotItem : null;
+                if (vessel && vessel.m_IsBeingInspected)
+                {
+                    direction = cameraTransform.forward;
+                    distance = .57f;
+                    if (Physics.SphereCast(cameraTransform.position,.103f,direction,out var wall,.74f,
+                            P5DecalMask,QueryTriggerInteraction.Ignore))
+                        distance = Mathf.Clamp(wall.distance-.055f,.43f,distance);
+                }
+            }
+            catch (Exception ex) { LoggerInstance.Warning("Cookware inspection distance: " + ex.GetType().Name); }
+        }
+#endif
         _inspectAnchorDistance = IsIceCatch ? .71f : distance;
         _inspectAnchorPosition = cameraTransform.position + direction * _inspectAnchorDistance;
         _inspectAnchorRotation = cameraTransform.rotation;
@@ -32639,6 +33491,9 @@ if(mapOpen){
 
     private void ApplyInspectModeUiAnchor()
     {
+#if !STORY && !WINTERMUTE
+        ShowMealChoices();
+#endif
         foreach (var state in _inspectUiStates)
         {
             state.Apply(_inspectAnchorPosition,_inspectAnchorRotation);
@@ -32655,6 +33510,9 @@ if(mapOpen){
 
     private void RestoreInspectModeUi()
     {
+#if !STORY && !WINTERMUTE
+        EndMealChoices();
+#endif
         ReleaseWeightNotice();
         foreach (var state in _inspectUiStates)
         {
@@ -32786,6 +33644,11 @@ if(mapOpen){
         {
             if (root != null)
             {
+#if !STORY && !WINTERMUTE
+                if(plateLook is { } meal && meal.Food && root!=meal.Food.transform &&
+                    root.IsChildOf(meal.Food.transform) && !meal.Shifted.ContainsKey(root.GetInstanceID()))
+                    meal.Shifted.Add(root.GetInstanceID(),(root,root.parent,root.localPosition));
+#endif
                 root.position += offset;
             }
         }
@@ -32793,6 +33656,10 @@ if(mapOpen){
 
     private void DestroyInspectModePresentation()
     {
+#if !STORY && !WINTERMUTE
+        CheckPlateLook();
+        plateLook=null;
+#endif
         RestoreInspectModeUi();
         RestoreInspectGearRenderers();
         _inspectModeActive = false;
@@ -33007,8 +33874,12 @@ if(mapOpen){
 
     private void UpdatePrimaryReticleFade()
     {
+#if !WINTERMUTE
         if(anchoredFire || RadioAnswerInSight() ||
             (TraderRadio.s_IsOnRadio && !_rightHandInteractionTarget && !_leftHandInteractionTarget)){
+#else
+        if(anchoredFire){
+#endif
             _worldInteractionHolder?.SetActive(false);
             return;
         }
@@ -33033,6 +33904,17 @@ if(mapOpen){
                 ((_holdReticle && _holdReticle.gameObject.activeInHierarchy && _holdReticleKnownTargetId==_hoverTarget.GetInstanceID()) ||
                 (_worldHoldPanel && _worldHoldPanel.activeInHierarchy && _worldHoldTargetId==_hoverTarget.GetInstanceID()));
             color.a = vrPrefs.ShowInteractionDot || ring ? eased : 0f;
+#if !WINTERMUTE
+            // Use the displayed point after surface and label offsets. Only a
+            // passive gaze hint can fade here. Reach, focus and holds are intact.
+            if (handTrial && !viewOnly && !ring && !holeCaption &&
+                _reticleFadeTarget == DistanceReticleAlpha && _xrWorldCamera &&
+                _hoverTarget && !_leftHandInteractionTarget && !_rightHandInteractionTarget)
+            {
+                var eye = _xrWorldCamera.transform;
+                color.a *= GazeDot.Opacity(Vector3.Dot(_primaryReticle.position - eye.position, eye.forward));
+            }
+#endif
             if(_hoverTarget && !_primaryReticle.gameObject.activeSelf)_primaryReticle.gameObject.SetActive(true);
             if(_primaryReticleWidget.color!=color)_primaryReticleWidget.color=color;
 
@@ -33228,7 +34110,11 @@ if(mapOpen){
                 {
                     return;
                 }
+#if !WINTERMUTE
                 hoverText = playerManager.GetInteractiveObjectHoverText();
+#else
+                hoverText = playerManager.GetInteractiveObjectDisplayText(target);
+#endif
             }
             if(string.IsNullOrWhiteSpace(hoverText))return;
             var targetId = GetLiveInteractionCandidateId(target);
@@ -33243,8 +34129,13 @@ if(mapOpen){
             try
             {
                 hud.SetHoverText(
+#if !WINTERMUTE
                     hoverText,                    target,                    playerManager.GetInteractiveObjectDisplayTextState());
                 if(target.GetComponent<FireplaceInteraction>() && _hoverText){
+#else
+                    hoverText, target, playerManager.GetInteractiveObjectDisplayTextState(target));
+                if(target.GetComponent<Fire>() && _hoverText){
+#endif
                     // Force the native inline icon/newline layout on the
                     // changed text before its first spatial rendering.
                     foreach(var label in _hoverText.GetComponentsInChildren<UILabel>(true))
@@ -33280,6 +34171,7 @@ if(mapOpen){
         }
         try
         {
+#if !WINTERMUTE
             var gear = target.GetComponentInParent<GearItem>();
             if (gear != null)
             {
@@ -33331,6 +34223,11 @@ if(mapOpen){
             }
             text=exact;
             return !string.IsNullOrWhiteSpace(text);
+#else
+            var pm = GameManager.GetPlayerManagerComponent();
+            text = pm ? pm.GetInteractiveObjectDisplayText(target) : null;
+            return !string.IsNullOrWhiteSpace(text);
+#endif
         }
         catch
         {
@@ -33405,12 +34302,14 @@ if(mapOpen){
             return null;
         }
 
+#if !WINTERMUTE
         if (GameManager.GetPlayerManagerComponent()?.GetControlMode() == PlayerControlMode.SafehouseCustomization
             && TryPointAtDecoration(handState.Right, out var decoration, out var hit))
         {
             selectedScore = hit.distance;
             return decoration;
         }
+#endif
         GameObject bestTarget = null;
         _directHandInteractionTargetIds.Clear();
         var physicalGear = GetPhysicalGrabCandidateForCurrentFrame(
@@ -33488,7 +34387,11 @@ if(mapOpen){
                 Vector3.Distance(GetSupportedColliderClosestPoint(collider,hand.position),hand.position))-.035f
                 : ScoreHandInteractionTarget(candidate, hand, physicalGearPriority: false);
             if(candidate.name=="Door" && collider.name.Contains("Door",StringComparison.OrdinalIgnoreCase)
+#if !WINTERMUTE
                 && candidate.GetComponent<OpenClose>() is {} leaf && leaf && leaf.CanInteract
+#else
+                && candidate.GetComponent<OpenClose>() is {} leaf && leaf && leaf.CanInteract()
+#endif
                 && DoorOfSurface(collider)==leaf){
                 var distance=Vector3.Distance(GetSupportedColliderClosestPoint(collider,hand.position),hand.position);
                 if(distance<=DirectHandInteractionSurfaceDistance)score=Mathf.Min(score,distance-.075f);
@@ -33531,6 +34434,18 @@ if(mapOpen){
             bestTarget=extendedContainer;
             selectedScore=extraDistance;
         }
+        // The large door collider can cover a seated player's whole hand.
+        // An explicitly pointed-at compartment in this car wins over that door.
+        if(vrPrefs.DistanceGrab && bestTarget && bestTarget.GetComponent<VehicleDoor>() &&
+           GameManager.GetPlayerManagerComponent()?.GetControlMode()==PlayerControlMode.InVehicle){
+            var compartment=ReachContainer(handState,hand,out var compartmentDistance);
+            if(compartment){
+                bestTarget=compartment;
+                selectedScore=compartmentDistance;
+            }
+        }
+        if(!bestTarget && vrPrefs.DistanceGrab)
+            bestTarget=ReachContainer(handState,hand,out selectedScore);
         if(bestTarget && bestTarget.GetComponent<GearItem>() is {} loose && loose &&
            !IsActiveContainerPreviewGear(loose) && DoorBetweenPlayerAndGear(loose))return null;
         return bestTarget && LongReachBlocked(hand.position,bestTarget.transform)?null:bestTarget;
@@ -33547,6 +34462,17 @@ if(mapOpen){
         var layers=Physics.DefaultRaycastLayers & ~((1<<MotionHandsLayer)|(1<<VrUiLayer));
         if(!Physics.Raycast(start,path.normalized,out var wall,path.magnitude-.21f,layers,QueryTriggerInteraction.Ignore)
             || !wall.collider || wall.distance<.10f || wall.collider.attachedRigidbody)return false;
+        if(handTrial && !viewOnly && item && VesselStandOff(wall.collider))
+        {
+            var gear=item.GetComponentInParent<GearItem>();
+            if(gear && gear.m_CookingPotItem && LooseVesselInReach(gear))
+            {
+                // Check the whole remaining segment so the stand-off never
+                // hides a real wall, door or another piece of geometry.
+                if(!ReachRay(start,path.normalized,path.magnitude-.21f,out wall,allowEmpty:true,vessel:true))return true;
+                if(!wall.collider)return false;
+            }
+        }
         var hit=wall.collider.transform;
         var player=GameManager.GetPlayerTransform();
         return hit!=item && !hit.IsChildOf(item) && !item.IsChildOf(hit) && (!player || !hit.IsChildOf(player));
@@ -33618,6 +34544,7 @@ if(mapOpen){
         if(!surface)return null;
         var direct=surface.GetComponentInParent<OpenClose>();
         if(direct)return direct;
+#if !WINTERMUTE
         var hinge=surface.transform.parent;
         if(!hinge || hinge.name!="Hinge" ||
             !surface.name.Contains("Door",StringComparison.OrdinalIgnoreCase))return null;
@@ -33626,6 +34553,9 @@ if(mapOpen){
         var doors=host.GetComponentsInChildren<OpenClose>(false);
         if(doors.Length!=1 || !doors[0] || !doors[0].isActiveAndEnabled)return null;
         return doors[0];
+#else
+        return null;
+#endif
     }
 
     private Il2CppStructArray<RaycastHit> _gearDoorHits;
@@ -33690,6 +34620,17 @@ if(mapOpen){
     {
         try
         {
+#if WINTERMUTE
+            // A probe that starts inside Blackrock's saw volume cannot hit
+            // its front face. Resolve that exact contact as a native target.
+            if(inPrologue && collider.name=="INTERACTIVE_CutRopes" &&
+                CanTouchEscapeSaw(collider,hand))return collider.gameObject;
+#endif
+#if !WINTERMUTE
+            var wildlife=collider.GetComponentInParent<WildlifeItemInteraction>();
+            if(StunnedPickup(wildlife))
+                return hand && WithinAnimal(hand.position,wildlife)?wildlife.gameObject:null;
+#endif
             // A ray starting inside the dock's overlapping boxes misses both.
             if(collider.isTrigger && collider.name=="InteriorLoadTrigger"){
                 var paired=CanneryDoor(collider.gameObject);
@@ -33710,7 +34651,11 @@ if(mapOpen){
 
             if(collider.name.Contains("Door",StringComparison.OrdinalIgnoreCase) &&
                collider.transform.parent?.name=="Hinge" && DoorOfSurface(collider) is {} owner && owner &&
+#if !WINTERMUTE
                owner.CanInteract)return owner.gameObject;
+#else
+            owner.CanInteract())return owner.gameObject;
+#endif
             var limb=collider.GetComponentInParent<BreakDown>();
             if(HarvestWood(limb))return limb.gameObject;
             var closest = GetSupportedColliderClosestPoint(collider,hand.position);
@@ -33721,7 +34666,11 @@ if(mapOpen){
             var water=collider.GetComponentInParent<WaterSource>();
             if(water && !collider.isTrigger &&
                 (closest-hand.position).sqrMagnitude<=.065f*.065f &&
+#if !WINTERMUTE
                 HasNonDecorationAction(water.gameObject))return water.gameObject;
+#else
+                water.isActiveAndEnabled)return water.gameObject;
+#endif
             if ((closest - hand.position).sqrMagnitude < 0.0001f)
             {
                 closest = collider.bounds.center;
@@ -34170,9 +35119,17 @@ if(mapOpen){
         // every such result back to the same visible movable part, then use its
         // oriented face center. This is category based and works for every placed
         // vehicle instance without maintaining an object-by-object correction list.
+#if !WINTERMUTE
         if(target.GetComponent<FireplaceInteraction>() is { } hearth && hearth && hearth.Fire){
+#else
+        if(WintermuteFire.Resolve(target) is { } hearth && hearth){
+#endif
             if(FireDoor(hearth) is { } g && g.Pivot)return g.Centre-g.Normal*.022f;
+#if !WINTERMUTE
             return hearth.Fire.transform.position+Vector3.up*(hearth.Fire.m_Campfire?.14f:.05f);
+#else
+            return hearth.transform.position+Vector3.up*(hearth.m_Campfire?.14f:.05f);
+#endif
         }
         if(target.GetComponentInParent<WaterSource>() && target.name.Contains("Toilet",StringComparison.OrdinalIgnoreCase)){
             var rim=target.GetComponent<Collider>();
@@ -34279,12 +35236,14 @@ if(mapOpen){
         float best=float.PositiveInfinity;
         var scope=obj;
         OpenClose split=null;
+#if !WINTERMUTE
         if(key=="Door" && obj.GetComponent<OpenClose>() is {} mechanism && mechanism &&
             obj.GetComponentInParent<DecorationItem>() is {} fixture && fixture &&
             fixture.name.Contains("Fridge",StringComparison.OrdinalIgnoreCase)){
             scope=fixture.gameObject;
             split=mechanism;
         }
+#endif
         foreach(var shape in scope.GetComponentsInChildren<Collider>(false)) {
             if(!shape || !shape.enabled || shape.isTrigger)continue;
             if(drawer && obj.GetComponent<Container>() is {} drawerOwner && drawerOwner &&
@@ -34845,10 +35804,12 @@ if(mapOpen){
             return;
         }
 
+#if !WINTERMUTE
         if(RadioAnswerInSight()){
             _worldInteractionHolder.SetActive(false);
             return;
         }
+#endif
         _worldInteractionHolder.SetActive(true);
 
         var selectedId = _hoverTarget.GetInstanceID();
@@ -34863,8 +35824,12 @@ if(mapOpen){
 
         if (nearHandOwnsTarget && _holdReticle != null)
         {
+#if !WINTERMUTE
             if(_hoverTarget.GetComponent<WaterSource>() &&
                 !_hoverTarget.GetComponent<Il2CppTLD.Interactions.BaseHoldInteraction>()){
+#else
+            if(_hoverTarget.GetComponent<WaterSource>()){
+#endif
                 // Simple water interaction opens its native panel on click.
                 // A ring carried over from a neighbouring drawer must not
                 // become that water source's own hold indicator.
@@ -34964,11 +35929,20 @@ if(mapOpen){
             if (_worldHoldTargetId != targetId)
             {
                 _worldHoldTargetId = targetId;
+#if !WINTERMUTE
                 _worldHoldInteraction = _hoverTarget.GetComponentInParent<ContainerInteraction>() ??
                     _hoverTarget.GetComponentInChildren<ContainerInteraction>(true);
             }
             float progress = nearHandOwnsTarget && _worldHoldInteraction != null && _worldHoldInteraction.m_IsHoldActive
                 ? _worldHoldInteraction.NormalizedProgress : 0f;
+#else
+                _worldHoldInteraction = _hoverTarget.GetComponentInParent<Container>() ??
+                    _hoverTarget.GetComponentInChildren<Container>(true);
+            }
+            var owner=_worldHoldInteraction;
+            float progress=nearHandOwnsTarget && owner && owner.m_SearchInProgress && owner.m_SearchTimeSeconds>0
+                ? Mathf.Clamp01(1f-owner.m_SearchTimeRemaining/owner.m_SearchTimeSeconds) : 0f;
+#endif
             if (!(progress > 0f && progress < 1f) || _holdReticle == null)
             {
                 if (_worldHoldPanel != null && _worldHoldPanel.activeSelf) _worldHoldPanel.SetActive(false);
@@ -35028,11 +36002,16 @@ if(mapOpen){
         }
         try
         {
+#if !WINTERMUTE
             // ContainerInteraction is TLD's actual TimedHoldInteraction-derived
             // route for searchable containers. Its presence is the native semantic
             // signal that the empty click-hold ring applies before the first press.
             return target.GetComponentInParent<ContainerInteraction>() != null
                 || target.GetComponentInChildren<ContainerInteraction>(true) != null;
+#else
+            return target.GetComponentInParent<Container>() != null ||
+                target.GetComponentInChildren<Container>(true) != null;
+#endif
         }
         catch
         {
@@ -35256,6 +36235,9 @@ if(mapOpen){
             return;
         }
 
+#if STORY
+        if(output==_xrWorldCamera)storyLensFrame=-1;
+#endif
         ApplyTrackedPose(source,output);
         output.transform.localScale = Vector3.one;
         output.clearFlags = source.clearFlags;
@@ -35264,12 +36246,26 @@ if(mapOpen){
         // A flat panel can temporarily stop drawing the scene even as
         // callbacks and pose updates continue. Keep the last valid world
         // for the two XR eyes during the map/journal handoff.
-        if ((mapSurfaceActive || Time.frameCount<=mapReturnThrough) && !afterLife && !_titleActive && !_p5LoadingPresentationActive &&
-            !viewOnly && output==_xrWorldCamera && mapWorldId!=0 && source.GetInstanceID()==mapWorldId)
+        if (output==_xrWorldCamera && _sessionFocused && !afterLife && !_titleActive && !_p5LoadingPresentationActive)
         {
-            if(layers==0) layers=mapWorldLayers;
-            if(output.clearFlags==CameraClearFlags.Nothing && mapWorldClear!=CameraClearFlags.Nothing)
-                output.clearFlags=mapWorldClear;
+            // Capture the last live scene BEFORE the first map or journal
+            // callback. A source already vetoed by the UI has nothing to save.
+            if (!mapSurfaceActive && Time.frameCount>mapReturnThrough) {
+                if(layers!=0 && output.clearFlags!=CameraClearFlags.Nothing){
+                    mapWorldLayers=layers;
+                    mapWorldClear=output.clearFlags;
+                    mapWorldId=source.GetInstanceID();
+                }
+            } else if(mapWorldId!=0 && source.GetInstanceID()==mapWorldId) {
+                bool repair=layers==0 || output.clearFlags==CameraClearFlags.Nothing;
+                if(layers==0)layers=mapWorldLayers;
+                if(output.clearFlags==CameraClearFlags.Nothing)output.clearFlags=mapWorldClear;
+                if(repair && mapFallbackNotes<6 && Time.frameCount>nextMapFallbackNote){
+                    ++mapFallbackNotes;
+                    nextMapFallbackNote=Time.frameCount+180;
+                    try{SupportNote($"journal world fallback frame={Time.frameCount} sourceMask={source.cullingMask} clear={source.clearFlags} classic={viewOnly}");}catch{}
+                }
+            }
         }
         output.cullingMask = layers;
         if(viewOnly)
@@ -35287,6 +36283,9 @@ if(mapOpen){
         {
             output.cullingMask |= 1 << VrUiLayer;
             output.cullingMask |= 1 << MotionHandsLayer;
+#if STORY
+            output.cullingMask = StoryHandMask(output.cullingMask);
+#endif
             output.cullingMask &= ~(1 << MenuCaptureLayer);
             SyncEncounterProps();
             GroundAnimalSurface();
@@ -35361,18 +36360,35 @@ if(mapOpen){
 
     private int _ropeViewFrame = -1;
     private Transform _ropeView;
+    private Rope _headingRope;
+    private float _ropeHeading;
+    private int _headingGeneration;
 
     private Transform GetNativeRopeView()
     {
         if (_ropeViewFrame == Time.frameCount) return _ropeView;
+        var consecutive = _ropeViewFrame == Time.frameCount-1 && _ropeView != null;
         _ropeViewFrame = Time.frameCount;
         _ropeView = null;
         try
         {
             var player = GameManager.GetPlayerManagerComponent();
-            if (player != null && player.GetControlMode() == PlayerControlMode.Climbing &&
-                GameManager.GetPlayerClimbRopeComponent()?.m_Rope != null)
-                _ropeView = GameManager.GetVpFPSCamera()?.transform;
+            if (player != null && player.GetControlMode() == PlayerControlMode.Climbing)
+            {
+                var climb = GameManager.GetPlayerClimbRopeComponent();
+                var rope = climb?.m_Rope;
+                if (rope != null && (_ropeView = GameManager.GetVpFPSCamera()?.transform) != null)
+                {
+                    var angles = _ropeView.eulerAngles;
+                    var generation = System.Threading.Volatile.Read(ref _p5InteractionFocusGeneration);
+                    var same = consecutive && generation == _headingGeneration && rope == _headingRope;
+                    _ropeHeading = RopeStroke.Heading(angles.y, angles.z,
+                        climb.FallingWithoutRecovery() || climb.GetClimbingState() == ClimbingState.Falling,
+                        same, _ropeHeading);
+                    _headingRope = rope;
+                    _headingGeneration = generation;
+                }
+            }
         }
         catch { _ropeView = null; } // The player can disappear during scene teardown.
         return _ropeView;
@@ -35491,8 +36507,10 @@ if(mapOpen){
             // Both stereo layers follow the game's eye socket through the fall
             // and recovery. Keep the horizon level and leave head turns to XR.
             outputPosition = nativeView.position;
-            sourceYaw = encounter != null && encounter.parent != null
-                ? encounter.parent.eulerAngles.y : nativeView.eulerAngles.y;
+            if(encounter==null && handTrial && !viewOnly && !ropeHandsFault)
+                outputPosition=RopeSocket(outputPosition);
+            sourceYaw = encounter == null ? _ropeHeading :
+                encounter.parent != null ? encounter.parent.eulerAngles.y : nativeView.eulerAngles.y;
         }
         else if (source == _worldCamera && output == _xrWorldCamera)
         {
@@ -35540,7 +36558,7 @@ if(mapOpen){
             {
                 ResetTrialTurnPivot();
                 _trackingOriginPosition = headPosition;
-                if (trialEnabled && !trialFault) RestoreTrialHeight();
+                if (trialEnabled && !trialFault) { RestoreTrialHeight(); RebaseStandingOrigin(headPosition.y); }
                 else if (TryP5StandingHeight(out var standingNeutral)) _trackingOriginPosition.y = standingNeutral;
                 // Recenter horizontal heading only. Treating the initial pitch and
                 // roll as "level" makes the entire world tilt when the user starts
@@ -35552,6 +36570,10 @@ if(mapOpen){
                     $"Captured HMD origin: position={_trackingOriginPosition}, rotation={_trackingOriginRotation.eulerAngles}.");
             }
 
+            if(trialEnabled && !trialFault){
+                try { ObserveStandingSample(headPosition.y); }
+                catch { pendingFloor=default;standingSamples=default; }
+            }
             var inverseOriginRotation = Quaternion.Inverse(_trackingOriginRotation);
             var relativeHeadPosition = inverseOriginRotation * (headPosition - _trackingOriginPosition);
             var relativeHeadRotation = inverseOriginRotation * headRotation;
@@ -35570,6 +36592,14 @@ if(mapOpen){
                 outputPosition.y = Mathf.Max(outputPosition.y, player.position.y + .16f - relativeHeadPosition.y);
             }
             if (nativeView == null) ApplyTrialTurnPivot(source,output,sourceYaw,ref relativeHeadPosition,nativeCameraArm,ref outputPosition);
+#if STORY
+            if (source == _worldCamera && output == _xrWorldCamera && nativeView == null && !seatedInVehicle)
+                TryApplyStoryLens(ref outputPosition,ref outputRotation);
+#if WINTERMUTE
+            if(output==_xrWorldCamera)ShowShotSleeves(outputPosition,outputRotation);
+#endif
+#endif
+            if(cutView!=null)HarvestBase(output,ref outputPosition,ref outputRotation);
             CacheP0LatePoseBase(output,outputPosition,outputRotation);
             outputPosition += outputRotation * relativeHeadPosition;
             outputRotation *= relativeHeadRotation;
@@ -36042,6 +37072,7 @@ if(mapOpen){
             + $"{_p0TimingWindow.BeforeRenderCallbackMs.Average:F3}/"
             + $"{postProcessMsPerFrame:F3}, "
             + $"trackedModMsPerFrame={trackedModMsPerFrame:F3}, "
+            + $"cpuPercent(game/other)={CpuLoad()}, "
             + $"nativeMainResidualEstimateMs={nativeMainResidualEstimate:F3}, "
             + $"postProcess(calls/skips/faults)="
             + $"{_p0TimingWindow.PostProcessBuildCalls}/"
@@ -36447,7 +37478,9 @@ if(mapOpen){
     private void StopOpenXr()
     {
         ReleaseRetiredMatchParts(true);
+#if !WINTERMUTE
         _traderChoiceRefreshes.Clear();
+#endif
         try
         {
             ReleaseAllPhysicalGrabs(applyVelocity: false);
@@ -36531,6 +37564,7 @@ if(mapOpen){
     private void ReleaseXrRenderOwners()
     {
         ReleaseP2BreathComposite("xr-render-owner-release",logIfInactive: false);
+        ReleaseAuroraView();
         ReleaseXrDeferredFogPresentation("xr-render-owner-release",logIfInactive: false);
         _xrDeferredFogFaultOwnerCameraId = 0;
         _xrDeferredFogFaultSourceLayerId = 0;
@@ -36655,7 +37689,9 @@ if(mapOpen){
         _leftWorldInteractionReleaseFrame = -1;
         _rightWorldInteractionReleaseFrame = -1;
         _clickHoldCancelFrame = -1;
+#if !WINTERMUTE
         tapStart=null;tapContainer=null;tapDoor=null;tapCancelFrame=-1;
+#endif
         _leftPrimaryButton = default;
         _rightPrimaryButton = default;
         _leftSecondaryButton = default;
@@ -36873,6 +37909,11 @@ if(mapOpen){
         }
         if(floatingPanel) UnityEngine.Object.Destroy(floatingPanel);
         floatingPanel=null;
+        if(pickerOutline)UnityEngine.Object.Destroy(pickerOutline);
+        pickerOutline=null;
+        classicPage=false;
+        classicPicker=null;
+        classicPageCheck=0;
         outlineFault=false;
         _menuBackdrop = null;
         _menuCursor = null;
@@ -37027,7 +38068,9 @@ if(mapOpen){
             return;
         }
         DisarmGameplayBootstrapProbe();
+#if !STORY
         PrepareCommandIndex();
+#endif
         InstallGameplayPatches();
         _initializationAttempted = true;
         LoggerInstance.Msg(
@@ -37623,6 +38666,10 @@ if(mapOpen){
             WorkingNormals { get; }
         public bool Right { get; }
         public bool IsBareHand { get; }
+#if WINTERMUTE
+        public bool LegacyWillWrist;
+        public bool LegacyAstridWrist;
+#endif
         public Vector3 NativeWristLocal { get; set; }
         public Quaternion NativeWristRotation { get; set; }=Quaternion.identity;
         public bool HasNativeWrist { get; set; }
@@ -37929,6 +38976,7 @@ if(mapOpen){
 
     private sealed class PhysicalHandGrabState
     {
+        public bool CarryingPack;
         public PhysicalHandGrabState(bool right)
         {
             Right = right;
@@ -37979,6 +39027,7 @@ if(mapOpen){
         public bool NativeHudPromptRefreshPending { get; set; }
         public bool PreservePhysicalPoseOnNativeActivation { get; set; }
         public bool NativeActivatedFromPhysicalGrab { get; set; }
+        internal KnifeTurn Turn;
         public bool NativeAlternateGripTarget { get; set; }
         public float NativeAlternateGripBlend { get; set; }
         public Vector3 NativeTransitionPositionOffset { get; set; }
@@ -38132,6 +39181,7 @@ if(mapOpen){
             NativeHudPromptRefreshPending = false;
             PreservePhysicalPoseOnNativeActivation = false;
             NativeActivatedFromPhysicalGrab = false;
+            Turn = default;
             NativeAlternateGripTarget = false;
             NativeAlternateGripBlend = 0f;
             NativeTransitionPositionOffset = Vector3.zero;
@@ -38242,6 +39292,7 @@ if(mapOpen){
             NativeHudPromptRefreshPending = false;
             PreservePhysicalPoseOnNativeActivation = false;
             NativeActivatedFromPhysicalGrab = false;
+            Turn = default;
             NativeAlternateGripTarget = false;
             NativeAlternateGripBlend = 0f;
             NativeTransitionPositionOffset = Vector3.zero;
@@ -38412,7 +39463,7 @@ if(mapOpen){
         public float MinimumHandIgnoreUntil { get; set; }
         public float MaximumHandIgnoreUntil { get; set; }
         public bool HandSeparated { get; set; }
-        public bool CheckRound,Sampled,SafeRoundPose,RoundLanded,RoundRecovered;
+        public bool Vessel,CheckRound,Sampled,SafeRoundPose,RoundLanded,RoundRecovered;
         public Vector3 RoundBottom,SafeRoundPosition,RoundContact;
         public Collider RoundSurface;
         public float NextRoundSettle;
@@ -39247,7 +40298,11 @@ if(mapOpen){
             gear.transform.localPosition = _originalLocalPosition;
             gear.transform.localRotation = _originalLocalRotation;
             gear.transform.localScale = _originalLocalScale;
+#if !WINTERMUTE
             gear.CanInteract = _originalCanInteract;
+#else
+            gear.SetInteractive(_originalCanInteract,!_originalCanInteract);
+#endif
             if (_body != null)
             {
                 _body.linearVelocity = Vector3.zero;

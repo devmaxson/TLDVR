@@ -22,7 +22,11 @@ public sealed partial class CoreMod
             // both survivors. Keep the actor's established bare-hand metric;
             // the garment's asset suffix is not the current survivor identity.
             var actor=Il2Cpp.GameManager.GetPlayerManagerComponent();
+#if WINTERMUTE
+            bool female=actor!=null?TLDVR.Core.WintermutePlayer.CurrentVoice==Il2Cpp.VoicePersona.Female:assetFemale;
+#else
             bool female=actor!=null?Il2Cpp.PlayerManager.m_VoicePersona==Il2Cpp.VoicePersona.Female:assetFemale;
+#endif
             var key=(raw.GetInstanceID(),female);
             if(!_p5NativeHandMetrics.TryGetValue(key,out var metric)){
                 // Native clothing shares the original hand rig. Cuff/padding

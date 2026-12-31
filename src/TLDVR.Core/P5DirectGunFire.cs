@@ -99,14 +99,24 @@ public sealed partial class CoreMod
 
     private bool GetP5VrFireInput(MonoBehaviour context, int edge)
     {
+#if STORY
+        // ProcessSelectionConfirm also queries GetFirePressed with its
+        // dialogue rig. Never turn a VR gun trigger into a spoken answer.
+        if(ScriptOwnsHands())return false;
+#endif
+#if !WINTERMUTE
+        if(rescuedAnimal)return false;
+#endif
         UpdateP5DirectGunInput(context);
         bool HandInput(PhysicalHandGrabState hand)
         {
             if (!UsesNativeWeaponTrigger(hand)) return false;
             if(hand.NativeEquippedItem.m_EmergencyStim!=null)
                 return ForearmStimInput(hand,edge);
+#if !WINTERMUTE
             if(hand.NativeEquippedItem?.m_GunItem is { } device && device.m_GunType==GunType.Camera &&
                (device.NumRoundsInClip()==0 || TrackedDeviceHand()!=hand))return false;
+#endif
             if (hand.NativeEquippedItem?.m_GunItem != null
                 && GameManager.GetPlayerManagerComponent()?.m_ItemInHands != hand.NativeEquippedItem) return false;
             // No deferred shot: native IsAllowedToFire still rejects real blocks.

@@ -17,6 +17,9 @@ public sealed partial class CoreMod
         if(!_xrWorldCamera || _flatModeRequested || Time.unscaledTime<nextBark)return;
         nextBark=Time.unscaledTime+.55f;
         var center=_xrWorldCamera.transform.position;
+#if WINTERMUTE
+        try{CheckSawPine(center);}catch{sawSearches=4;}
+#endif
         if((center-checkedWood).sqrMagnitude<1.6f)return;
         checkedWood=center;
         nearbyLogs??=new(80);
@@ -44,6 +47,9 @@ public sealed partial class CoreMod
         }
     }
     private void RestoreLooseWood(){
+#if WINTERMUTE
+        try{RestoreSawPine();}catch{}
+#endif
         foreach(var pair in limbMaterials.Values)if(pair.Mesh && pair.Mesh.sharedMaterial==looseBark)pair.Mesh.sharedMaterial=pair.Native;
         seenLogs.Clear();limbMaterials.Clear();checkedWood=Vector3.zero;nextBark=0;
         if(looseBark)UnityEngine.Object.Destroy(looseBark);

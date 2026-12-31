@@ -120,10 +120,18 @@ public sealed partial class CoreMod
         catchView.name=trade?"VR Trade reward":"VR Ice catch view";
         // ResetLocalScale uses this same prefab value on native inspection
         // exit. m_DefaultLocalScale can still be zero during inspection.
+#if !WINTERMUTE
         var size=gear.GetDefaultLocalScale();
+#else
+        var size=gear.m_localScaleAtAwake;
+#endif
         catchView.localScale=size.x>0 && size.y>0 && size.z>0?size:gear.transform.lossyScale;
         var eye=_xrWorldCamera.transform;
+#if !WINTERMUTE
         Transform target=trade? InterfaceManager.GetPanel<Panel_ExchangeBox>()?.m_ExchangeBox?.transform : iceCatchOwner?.transform;
+#else
+        Transform target=iceCatchOwner?.transform;
+#endif
         // Use the physical source even if the player turned away during the timer.
         var basePlayer=GameManager.GetPlayerTransform();
         var forward=Vector3.ProjectOnPlane(target!=null?target.position-eye.position:Vector3.zero,Vector3.up);
@@ -195,7 +203,9 @@ public sealed partial class CoreMod
                 var loose=catchGear.Drop(1,playSound:false,stickToFeet:false,force:false);
                 if(TryGetLiveGearItem(loose,out var live) && !live.m_InPlayerInventory){
                     live.gameObject.SetActive(true);
+#if !WINTERMUTE
                     live.InitializeInteraction();
+#endif
                     live.ToggleColliders(true);
                     NormalizeVrWorldGearScale(live);
                     NormalizeVrWorldGearColliders(live);
@@ -220,7 +230,9 @@ public sealed partial class CoreMod
 
     private bool ProcessCatch()
     {
+#if !WINTERMUTE
         if(ProcessReward())return false;
+#endif
         if(catchPending && catchGear!=null && catchGear.m_InPlayerInventory){
             FinishDelivery(false);
             EndCatchView();

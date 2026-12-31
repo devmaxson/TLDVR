@@ -89,7 +89,11 @@ public sealed partial class CoreMod
                 or "fph_improvisedmittens_m.prefab" or "fph_mittens_m.prefab"
                 or "fph_rabbitskinmittens_m.prefab" or "fph_skigloves_m.prefab" or "fph_workgloves_m.prefab";
             if (retarget)
+#if WINTERMUTE
+                model = TLDVR.Core.WintermutePlayer.CurrentVoice == VoicePersona.Female ? "fph_barehands_f.prefab" : "fph_barehands_m.prefab";
+#else
                 model = PlayerManager.m_VoicePersona == VoicePersona.Female ? "fph_barehands_f.prefab" : "fph_barehands_m.prefab";
+#endif
 
             bool bound;
             // Clusters are supported by the actual palm, including gloves.
@@ -393,7 +397,8 @@ public sealed partial class CoreMod
                 return false;
         }
         bool recycled = gear.name=="GEAR_RecycledCan" && gear.GetComponent<CookingPotItem>();
-        if (fitted && (recycled || (gear.m_FoodItem && gear.m_FoodItem.m_GearRequiredToOpen && CanWithRim(gear.name))
+        bool cylindrical=UsesCookingCanGrip(gear);
+        if (fitted && (cylindrical
             || gear.name is "GEAR_Soda" or "GEAR_SodaOrange" or "GEAR_SodaGrape" or "GEAR_SodaEnergy"))
         {
             // Use identical thumb side and wrist basis for the original drinks
@@ -405,26 +410,37 @@ public sealed partial class CoreMod
             pose = new MeshGripPose(snack.WristOffset,fit,new Vector3(.255f,.285f,.075f));
             if (model is "fph_basicgloves_m.prefab" or "fph_basicgloves_f.prefab")
                 pose=RetargetBareReference(pose,visual,hand.Right);
-            if(recycled || gear.m_FoodItem?.m_GearRequiredToOpen==true)openFingers=Mathf.Max(openFingers,.20f);
+            if(cylindrical)openFingers=Mathf.Max(openFingers,.20f);
         }
         if (!fitted) return false;
         // Never let the cooking contents, water mesh or steam move the grip.
         Bounds bounds;
-        if (recycled)
+        if (cylindrical && gear.name is not ("GEAR_CoffeeTin" or "GEAR_OatsTin"))
         {
-            var body=gear.GetComponentsInChildren<MeshFilter>(true).FirstOrDefault(f=>f?.sharedMesh?.name
-                is "CannedFoodMesh_LOD0" or "CannedFoodUsedMesh_LOD0");
+            // The label may be rotated around the cylinder. Projecting its
+            // bounding box onto world axes can add 40% to the apparent width.
+            // The intact barrel remains on the original food prefab when open.
+            // Never count the raised lid, steam or animated contents as a wall.
+            var filters=gear.GetComponentsInChildren<MeshFilter>(true);
+            var body=filters.FirstOrDefault(f=>f?.sharedMesh?.name is "CannedFoodMesh_LOD0"
+                or "TomatoSoupCanMesh_LOD0" or "DogFoodMesh_LOD0" or "CondensedMilkMesh_LOD0");
+            if(!body)body=filters.FirstOrDefault(f=>f?.sharedMesh?.name=="CannedFoodUsedMesh_LOD0");
             if(!body)return false;
             var local=body.sharedMesh.bounds;
             var matrix=gear.transform.worldToLocalMatrix*body.transform.localToWorldMatrix;
-            bounds=new Bounds(matrix.MultiplyPoint3x4(local.center),
-                Abs(matrix.MultiplyVector(Vector3.right*local.size.x))+
-                Abs(matrix.MultiplyVector(Vector3.up*local.size.y))+
-                Abs(matrix.MultiplyVector(Vector3.forward*local.size.z)));
-            itemPoint=bounds.center;
+            var zAxis=matrix.MultiplyVector(Vector3.forward);
+            var yAxis=matrix.MultiplyVector(Vector3.up);
+            var xAxis=matrix.MultiplyVector(Vector3.right);
+            if(yAxis.normalized.y<.98f)return false;
+            var size=new Vector3(local.size.x*xAxis.magnitude,local.size.y*yAxis.magnitude,local.size.z*zAxis.magnitude);
+            bounds=new Bounds(matrix.MultiplyPoint3x4(local.center),size);
+            if(recycled)itemPoint=bounds.center;
         }
         else if (!TryGetActiveGearLocalVisualBounds(gear, out bounds)) return false;
-        if ((bounds.size - authoredSize).sqrMagnitude > .012f * .012f
+        bool validTin=cylindrical && Mathf.Abs(bounds.size.x-authoredSize.x)<.018f &&
+            Mathf.Abs(bounds.size.z-authoredSize.z)<.024f &&
+            bounds.size.y>=authoredSize.y-.018f && bounds.size.y<=authoredSize.y+.128f;
+        if (!validTin && (bounds.size - authoredSize).sqrMagnitude > .012f * .012f
             && !HasAlternateLooseBounds(gear.name, bounds.size)
             && (alternateSize is not { } alternate || (bounds.size - alternate).sqrMagnitude > .012f * .012f))
             return false;
@@ -443,25 +459,23 @@ public sealed partial class CoreMod
             && (gear.transform.lossyScale - Vector3.one).sqrMagnitude <= .008f * .008f)
             return BindSharedShaft(hand, gear, visual, model, new Vector3(0f, .041f, 0f),
                 Quaternion.AngleAxis(-90f, Vector3.forward));
-        // The extra height of a raised lid must not pull the hand up.
-        if (gear.name is "GEAR_CannedPineapple" or "GEAR_CondensedMilk")
-            itemPoint = new Vector3(0f, .062f, 0f);
-        if (gear.name is "GEAR_CannedCorn" or "GEAR_CannedBeans")
-            itemPoint = new Vector3(0f, .079f, 0f);
         // Keep the hand fixed. Lower the grasp band along each actual can,
         // including opened lids whose bounds no longer centre on the can.
+        if(cylindrical && !recycled){
+            // Opening changes the lid and can expose a second mesh above the rim.
+            // Use the body height, including the shorter pineapple and milk tins.
+            itemPoint=new Vector3(bounds.center.x,bounds.min.y+authoredSize.y*.5f,bounds.center.z);
+        }
         if (CanWithRim(gear.name))
             itemPoint=(itemPoint??bounds.center)-Vector3.up*.014f;
         var fingers=new Vector3(Mathf.Max(0f, pose.Channels.x - openFingers),
                 Mathf.Max(0f, pose.Channels.y - openFingers), Mathf.Max(0f, pose.Channels.z - openFingers));
         float canRadius=0f;
-        if(recycled && visual.HasNativePalmFrame && visual.IsBareHand && !visual.NativeJoinedFingers &&
-            gear.m_CookingPotItem is {} water && water && water.GetCookingState()==CookingPotItem.CookingState.Ready &&
-            water.m_LitersWaterBeingBoiled>Il2CppTLD.IntBackedUnit.ItemLiquidVolume.Zero){
+        if(cylindrical && visual.HasNativePalmFrame && !visual.NativeJoinedFingers){
             // The broad upright can sits farther out than the snack reference.
             // Retain the grip height, item scale and native water axis.
             canRadius=(bounds.extents.x+bounds.extents.z)*.5f;
-            var shift=Vector3.ProjectOnPlane(visual.NativePalmNormal*.045f+visual.NativePalmAlong*.016f,
+            var shift=Vector3.ProjectOnPlane(visual.NativePalmNormal*(.045f+Mathf.Clamp(canRadius-.05655f,-.008f,.018f))+visual.NativePalmAlong*.016f,
                 pose.MeshRotation*correction*Vector3.up);
             pose=pose with {WristOffset=pose.WristOffset+shift};
             fingers=new Vector3(.01f,.03f,0f);

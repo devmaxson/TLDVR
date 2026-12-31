@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.9.3
+
+- Turn on **Distance grab** in VR Options to pull loose items into either hand. Point until the ring appears and hold **Grip**
+- Reach over your left shoulder to pull your backpack in front of you
+- Take items from the backpack with your free hand or put them back in a slot
+- You can now carry a hatchet on your shoulder or on the side of your backpack
+- Added an optional VR tutorial when you start a new Survival game
+- The tutorial uses your starting gear and your radial menu settings
+- Wrap a bandage around your forearm to treat an injury
+- The progress ring fills as you wrap the bandage
+- Pull yourself up a climbing rope with your hands. Letting go with both hands can make you fall
+- Pick up stunned rabbits and ptarmigans with either hand
+- Improved the grip on cans and how they sit on cooking surfaces
+- You can pick up food from a cooking spot without going through the inspection screen
+- Scoop snow more than once to control how much you collect
+- Improved how you cut with a knife when harvesting a carcass
+- Added a chest slot for the flashlight
+- Improved the wrist display and the visibility of distant animals in fog
+- Changed the snow outside the cabin window in the main menu
+
+### Known issues in 0.9.3
+
+- Opening the Journal can still freeze the image in your headset while the game keeps running. I would avoid the Journal for now
+- Thick gloves can hide where your fingers meet the ears or legs of a stunned animal
+- Some of the new interactions have only been tested in the simulator
+
 ## 0.9.2
 
 - You can now throw stones properly with either hand. Raise your free hand to aim and swing forward to throw at the original game speed

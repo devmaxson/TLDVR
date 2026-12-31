@@ -379,6 +379,23 @@ public sealed partial class CoreMod
             if (editMount.HasValue) CancelMountEdit();
             foreach (var p in bodyPockets) {
                 if (p.View.Model?.activeSelf == true) p.View.Model.SetActive(false);
+#if !STORY
+                // The original harvest UI borrows the knife for the tool list.
+                // Keep only the empty keeper on the tracked sleeve. Leave all
+                // pickup, edit and equipment gates closed.
+                if (p.Mount == TrialRig.Mount.LeftForearm && trialFull && !trialFault && !mountFault
+                    && _sessionFocused && _leftControllerTracked && trialRig?.TracksMounts == true
+                    && _menuWasOpen && !_inspectModeActive && _knifeReturn != null
+                    && cutView?.Panel && _knifeReturn.Harvest == cutView.Panel
+                    && cutView.Panel.IsEnabled() && UpdateMountFrames()) {
+                    try { UpdateKeeper(p, clothMounts[(int)p.Mount], false); }
+                    catch (Exception ex) {
+                        RemoveKeeper(p); p.Keeper.Unavailable=true;
+                        LoggerInstance.Warning("Full Body: Unterarmhalter beim Zerlegen ausgeblendet. "+ex.Message);
+                    }
+                    continue;
+                }
+#endif
                 if (p.Keeper.Root?.activeSelf == true) p.Keeper.Root.SetActive(false);
             }
             return;
@@ -410,6 +427,14 @@ public sealed partial class CoreMod
             }
             var view = pocket.View;
             view.Gear = pocket.Source;
+            if(pocket.Mount==TrialRig.Mount.LeftForearm && rollHand==_rightPhysicalGrab &&
+               wrap.Active && !wrap.Completed && !editMount.HasValue){
+                // Only clear the bandage lane during treatment. Keep ownership.
+                if(view.Model && view.Model.activeSelf)view.Model.SetActive(false);
+                var keeper=pocket.Keeper.Root;
+                if(keeper && keeper.activeSelf)keeper.SetActive(false);
+                continue;
+            }
             var s = clothMounts[(int)pocket.Mount];
             // The late fitted arm owns its cloth mount during a bite as well.
             // Keep its straps even if the player borrows the actual knife.
@@ -491,6 +516,15 @@ public sealed partial class CoreMod
     private void UpdateKeeper(BodyPocket pocket,ClothMount site,bool stored)
     {
         var k=pocket.Keeper;
+#if WINTERMUTE
+        // At the hangar table and in the cuffs there is no issued knife.
+        // Do not draw empty bands across these sleeves. Keep them on handoff.
+        if (pocket.Mount==TrialRig.Mount.LeftForearm && !stored &&
+            pocket.Source==null && pocket.Withdrawn==null && k.SizedFor==null && !editMount.HasValue){
+            if(k.Root?.activeSelf==true)k.Root.SetActive(false);
+            return;
+        }
+#endif
         if (!site.Valid || !trialRig.FullBody) {
             if (k.Root?.activeSelf==true) k.Root.SetActive(false);
             return;
@@ -761,7 +795,9 @@ public sealed partial class CoreMod
                 && target.View.ModelGear == source ? target.View.Model?.transform : null;
             var world = source.Drop(MatchPackUnits(source),playSound:false,stickToFeet:false,force:false);
             if (!TryGetLiveGearItem(world,out var item) || item.m_InPlayerInventory) return false;
+#if !WINTERMUTE
             item.InitializeInteraction();
+#endif
             if (contactModel == null) item.transform.position = anchor.position;
             else item.transform.SetPositionAndRotation(contactModel.position, contactModel.rotation);
             BeginPhysicalGrab(hand,anchor,item,suppressItemInfoPresentation:true);
@@ -850,11 +886,13 @@ public sealed partial class CoreMod
         if (hand.NativeEquippedItem == null) return true;
         var gear = hand.NativeEquippedItem;
         if (trialWardrobe == null || !trialMatchedGloves || HasP5CustomGunHandPose(hand)) return false;
+#if !WINTERMUTE
         if (gear.m_GunItem?.m_GunType == GunType.Camera)
         {
             useTrackedItemHand = IsP5OriginalCameraHand(hand);
             return useTrackedItemHand;
         }
+#endif
         if (gear.m_GunItem != null) return (TrialBare || TrialWornNativeHands) && HasVisualGun(hand);
         if (gear.m_KeroseneLampItem != null)
         {
@@ -929,7 +967,7 @@ public sealed partial class CoreMod
         // crouch endpoint. Keep tracking beyond that endpoint, including
         // hand reach to the floor, without charging the same descent twice.
         float reference = vrPrefs.Seated ? 1.64f :
-            vrPrefs.ReferenceMm > 0 || trialHeightLoaded ? _trackingOriginPosition.y : trialStandingBase;
+            vrPrefs.ReferenceMm > 0 || trialHeightLoaded ? StandingWorldEye : trialStandingBase;
         if (stick) {
             // Account once for any crouch already performed before clicking.
             // Recomputing with live head height cancels a real lean and makes the floor rise.
@@ -969,7 +1007,11 @@ public sealed partial class CoreMod
     // The fishing and reward panels can still own the transaction when their
     // screen is hidden. Keep the equipped body and sleeves on the physical hands.
     private bool WorldActionVisible => !vrOpen && (IceOwnsDisplay || CanWalkAtBox ||
+#if !WINTERMUTE
         (IsIceCatch && catchView!=null) || (iceCatchOwner!=null && iceCatchOwner.IsFishingInProgress));
+#else
+        (IsIceCatch && catchView!=null) || (iceCatchOwner!=null && iceCatchOwner.IsFishingInProgress()));
+#endif
 
     private bool TrialSession()
         => _sessionStarted && _sessionFocused && _xrWorldCamera != null
@@ -1031,9 +1073,18 @@ public sealed partial class CoreMod
         }
     }
 
-    private void ReadTrialClothes()
+    private bool shownCuffs;
+    private void ReadTrialClothes(bool boundPose)
     {
-        if (Time.unscaledTime < trialNextClothes) return;
+#if WINTERMUTE
+        // Blackrock's cut-rope track keeps the green sleeves on both sides
+        // of the cut. The inventory still reports the same Will sweater.
+        // Match only the legacy aliases through the camera handover.
+        bool storySleeves=inPrologue && trialFull && !viewOnly;
+        bool mappedLegacySleeve=false;
+#endif
+        if (shownCuffs==boundPose && Time.unscaledTime < trialNextClothes) return;
+        shownCuffs=boundPose;
         trialNextClothes = Time.unscaledTime + .20f;
         var wardrobe = trialWardrobe.Actor.gear;
         var inventory = GameManager.GetInventoryComponent()?.m_Items;
@@ -1044,7 +1095,20 @@ public sealed partial class CoreMod
                     var gear = inventory[i].m_GearItem;
                     var clothing = gear?.m_ClothingItem;
                     if (clothing == null || !gear.m_InPlayerInventory || !clothing.IsWearing()) continue;
-                    worn.Add(new NativeWear(gear.name,clothing.m_Region.ToString(),(int)clothing.GetEquippedLayer()));
+                    var region=clothing.m_Region.ToString();
+#if STORY
+#if WINTERMUTE
+                    if(storySleeves && region=="Chest" &&
+                       gear.name is "GEAR_WillSweater" or "GEAR_WillSweaterStart" or "GEAR_WillShirt" or "GEAR_WillShirtStart")
+                        mappedLegacySleeve=true;
+                    var visualName=StoryWardrobe.Fitted(gear.name,region,boundPose || storySleeves);
+#else
+                    var visualName=StoryWardrobe.Fitted(gear.name,region,boundPose);
+#endif
+#else
+                    var visualName=gear.name;
+#endif
+                    worn.Add(new NativeWear(visualName,region,(int)clothing.GetEquippedLayer()));
                 }
             }
             if (trialBlackrockPreview
@@ -1071,6 +1135,20 @@ public sealed partial class CoreMod
             }
             trialGloveHandoverUntil = 0;
             trialDraftSelection = trialWardrobe.Draft.Select(worn);
+#if WINTERMUTE
+            // Blackrock can report a Chest item the survival catalogue cannot
+            // draw. Only the rendered selection tells us if sleeves exist.
+            // Substitute in the transient display list, never on a GearItem.
+            if((boundPose || mappedLegacySleeve) && !trialDraftSelection.OriginalWinterCoat &&
+                !Array.Exists(trialDraftSelection.Overlays, item=>item.region=="Chest")){
+                worn.RemoveAll(item=>item.Region=="Chest");
+                worn.Add(new NativeWear("GEAR_MilitaryParka","Chest",3));
+                trialDraftSelection=trialWardrobe.Draft.Select(worn);
+#if WINTERMUTE
+                if(storySleeves)trialDraftSelection.Key+="|BlackrockPrologue";
+#endif
+            }
+#endif
             trialNativeGloveGear = nextGlove;
             trialDraftSelection.Current = trialWardrobe.Fits?.Select(worn);
             if (trialDraftSelection.Current != null)
@@ -1358,15 +1436,25 @@ public sealed partial class CoreMod
             if (!TrialSession()) { TrialBodyCondition("session"); TrialHide(); return; }
             var player = GameManager.GetPlayerTransform();
             if (player == null) { TrialHide(); return; }
+#if WINTERMUTE
+            string actor = TLDVR.Core.WintermutePlayer.CurrentVoice == VoicePersona.Female ? "Astrid" : "Mackenzie";
+#else
             string actor = PlayerManager.m_VoicePersona == VoicePersona.Female ? "Astrid" : "Mackenzie";
+#endif
             if (trialWardrobe?.Actor.actor != actor) {
                 ClearTrial();
                 trialWardrobe = new Wardrobe(actor, TrialResource);
                 trialRig = new TrialRig(trialWardrobe, MotionHandsLayer);
             }
             if (trialFull) ApplyTrialBodyCollision(); else RestoreTrialCollisionWhenClear();
-            ReadTrialClothes();
             var shownLeft=EncounterHand(false);var shownRight=EncounterHand(true);
+            bool Free(PhysicalHandGrabState grab) => grab.NativeEquippedItem==null && !grab.NativeReleasePending;
+#if WINTERMUTE
+            bool boundPose=Free(shownLeft) && Free(shownRight) && BindAnimation(_xrWorldCamera.transform.position);
+#else
+            bool boundPose=false;
+#endif
+            ReadTrialClothes(boundPose);
             if (!trialMatchedGloves || !TrialItem(shownLeft, out bool trackedLeft)
                 || !TrialItem(shownRight, out bool trackedRight)) { TrialBodyCondition("item"); HoldTransition(); return; }
             MotionHandVisual left = null, right = null;
@@ -1375,16 +1463,23 @@ public sealed partial class CoreMod
                 if (h.Right) right = h; else left = h;
             }
             bool bare = TrialBare || trialDraftSelection?.UsesBareInput == true;
-            bool Free(PhysicalHandGrabState grab) => grab.NativeEquippedItem==null && !grab.NativeReleasePending;
+#if WINTERMUTE
+            // SafeHouseA wears fleece mittens but the legacy rig animates the
+            // bare Will pair. Read that pair's poses and let Dress render the
+            // fitted mittens. A real pair of glove sources still wins.
+            if(trialNativeGloveGear=="GEAR_FleeceMittens" && trialDraftSelection?.ClothedHands==true &&
+               left?.LegacyWillWrist==true && right?.LegacyWillWrist==true)
+                bare=true;
+#endif
             bool Ready(bool tracked, MotionHandVisual visual, PhysicalHandGrabState grab)
-                => (tracked && visual!=null && visual.IsBareHand==bare) || (trialRig.TracksMounts && Free(grab));
+                => boundPose || (tracked && visual!=null && visual.IsBareHand==bare) || (trialRig.TracksMounts && Free(grab));
             if (!Ready(_leftControllerTracked,left,shownLeft) || !Ready(_rightControllerTracked,right,shownRight)) {
                 TrialBodyCondition("waiting-hand"); HoldTransition(); return;
             }
             var head = _xrWorldCamera.transform.position;
             var forward = TrialBodyForward(player);
             var ropeView = GetNativeRopeView();
-            float standing = vrPrefs.Seated && ropeView==null ? 1.64f : HasTrialFloor || ropeView != null ? _trackingOriginPosition.y : trialStandingBase;
+            float standing = vrPrefs.Seated && ropeView==null ? 1.64f : HasTrialFloor || ropeView != null ? StandingWorldEye : trialStandingBase;
             trialRig.SetLiveEyeHeight(trialFull && trialCrouchBaseReady ? standing : 0f, HasTrialFloor);
             Vector3 footing = player.position;
             if (ropeView != null)
@@ -1402,6 +1497,9 @@ public sealed partial class CoreMod
             // range. Keep a chest-to-eye clearance as the arms follow XR.
             if(trialFull && GetNativeStruggleView()!=null)
                 footing.y=Mathf.Min(footing.y,head.y-1.11f);
+#if WINTERMUTE
+            if(boundPose){forward=_p0LateWorldBaseRotation*Vector3.forward;footing=head-Vector3.up*1.63f;}
+#endif
             var trackedEye = UnityEngine.XR.InputTracking.GetLocalPosition(UnityEngine.XR.XRNode.CenterEye);
             float physicalDrop = Mathf.Max(0f, _trackingOriginPosition.y - trackedEye.y);
             float viewDown = Mathf.Max(0f, -_xrWorldCamera.transform.forward.y);
@@ -1413,7 +1511,7 @@ public sealed partial class CoreMod
             bool originalRight = TryAuthoredItemWrist(right,shownRight,out var itemRight);
             bool authoredPair = originalLeft || originalRight;
             bool trackedItem = trackedLeft || trackedRight;
-            bool nativeHands = _leftControllerTracked && _rightControllerTracked
+            bool nativeHands = !boundPose && _leftControllerTracked && _rightControllerTracked
                 && (originalLeft || trackedLeft || Free(shownLeft))
                 && (originalRight || trackedRight || Free(shownRight))
                 && trialDraftSelection?.UsesBareInput != true
@@ -1429,6 +1527,9 @@ public sealed partial class CoreMod
 
             int owner = 0, trackedArms = 0;
             for (int i = 0; i < 2; i++) {
+#if WINTERMUTE
+                if(boundPose){BindArm(i,head);trackedArms++;continue;}
+#endif
                 var physical = i == 0 ? shownLeft : shownRight;
                 var hand = i == 0 ? left : right;
                 if (!(i==0 ? _leftControllerTracked : _rightControllerTracked) || hand==null || hand.IsBareHand!=bare) {
@@ -1476,7 +1577,11 @@ public sealed partial class CoreMod
                     (bare && physical.NativeEquippedItem.m_KeroseneLampItem != null)));
                 trialRig.PoseTrackedArm(i,hand.LegacyPoseRenderer.transform,held && !authoredHand && !usesTrackedGrip ? physical.NativeWeaponTransform : null,
                     trialDeltas[i],wrist,frame,Time.unscaledDeltaTime,trackedReach,nativePalmAlong);
-                if (trialFull && !nativeHands && bare && physical.UtilityGrip?.WaterCanRadius > 0f)
+                if (trialFull && !nativeHands && bare && (physical.UtilityGrip?.WaterCanRadius > 0f
+#if !WINTERMUTE
+                    || AnimalBinding(hand)!=null
+#endif
+                    ))
                     FitBodyWaterThumb(i,hand);
                 if (held && bare && i == 1 && actor == "Astrid"
                     && physical.NativeEquippedItem.m_TorchItem != null)
@@ -1494,7 +1599,7 @@ public sealed partial class CoreMod
                 }
                 else PrepareParkedWrists(left, right);
             }
-            trialRig.LearnArmSpan(trialFull && TrialGameplayInput() && trackedArms == 2 && owner == 0
+            trialRig.LearnArmSpan(!boundPose && trialFull && TrialGameplayInput() && trackedArms == 2 && owner == 0
                 && left != null && right != null && left.IsBareHand == bare && right.IsBareHand == bare
                 && _leftControllerTracked && _rightControllerTracked
                 && !HandOwnsItem(shownLeft) && !HandOwnsItem(shownRight)
@@ -1550,7 +1655,11 @@ public sealed partial class CoreMod
                 !_leftControllerTracked || !_rightControllerTracked ? "resting-arm" : "tracked");
             mountFrame = -1;
             lastLiveBody=Time.unscaledTime;
-        TrialState(4+owner);
+            TrialState(4+owner);
+#if WINTERMUTE
+            if(boundPose && trackedArms==2 && owner==0)pairedFrame=Time.frameCount;
+            if(cabinFillPending)MatchCabinFill();
+#endif
         } catch (Exception e) { TrialFail(e); }
     }
 }

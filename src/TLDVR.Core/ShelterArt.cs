@@ -1,6 +1,8 @@
 using UnityEngine;
+#if !WINTERMUTE
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
+#endif
 using UnityEngine.Rendering;
 
 namespace TLDVR.Core;
@@ -11,6 +13,7 @@ internal sealed class TitleRoom : IDisposable
 {
     private readonly Action<string> log;
     private readonly Func<string,GameObject> spawn;
+#if !WINTERMUTE
     private readonly Dictionary<string,AsyncOperationHandle<GameObject>> models=new();
     private readonly Dictionary<string,AsyncOperationHandle<Material>> materials=new();
     private readonly record struct Piece(string Name, float X,float Y,float Z,float Yaw, params string[] Finish);
@@ -305,6 +308,8 @@ internal sealed class TitleRoom : IDisposable
                 if(!cave)
                 {
                     models.Add(Fire,Addressables.LoadAssetAsync<GameObject>(Keys[Fire]));
+                    models.Add(Pine,Addressables.LoadAssetAsync<GameObject>(Keys[Pine]));
+                    drifting=Addressables.LoadAssetAsync<Texture2D>("Assets/ArtAssets/Textures/FX/FX_SnowDrift_02.tga");
                     windowA=Addressables.LoadAssetAsync<Texture2D>("Assets/ArtAssets/Textures/FX/FX_LightCookieWindow_31.tga");
                     windowB=Addressables.LoadAssetAsync<Texture2D>("Assets/ArtAssets/Textures/FX/FX_LightCookieWindow_28.tga");
                 }
@@ -316,7 +321,7 @@ internal sealed class TitleRoom : IDisposable
                 log($"room requests={models.Count}+{materials.Count}+2 t={now:F2}");
                 return;
             }
-            if((cave?(!flakes.IsDone || !drifting.IsDone):(!windowA.IsDone || !windowB.IsDone)) || models.Values.Any(h=>!h.IsDone) || materials.Values.Any(h=>!h.IsDone)) return;
+            if((cave?(!flakes.IsDone || !drifting.IsDone):(!windowA.IsDone || !windowB.IsDone || !drifting.IsDone)) || models.Values.Any(h=>!h.IsDone) || materials.Values.Any(h=>!h.IsDone)) return;
             finished=true;
             room=spawn(cave?"TLDVR-Cave":"TLDVR-LakeCabin").transform;
             room.gameObject.SetActive(false);
@@ -324,8 +329,14 @@ internal sealed class TitleRoom : IDisposable
             room.localPosition=cave?Vector3.zero:new Vector3(0,-1.58f,.43f);
             // Turn the set once about the start. Leave both XR eyes and the menu anchor alone.
             room.localRotation=Quaternion.Euler(0,cave?CaveHeading:90f,0);
+            bool weatherReady=false;
+            if(!cave && shader){
+                try{OutsideWeather();weatherReady=true;}
+                catch(Exception e){log("cabin exterior unavailable: "+e.Message);}
+            }
             foreach(var piece in Layout)
             {
+                if(weatherReady && piece.Name==Glow)continue;
                 int before=count;
                 try { Place(piece); }
                 catch(Exception e) { log($"skip {piece.Name}: {e.Message}"); }
@@ -400,13 +411,33 @@ internal sealed class TitleRoom : IDisposable
 
     // The title camera has no scene lightmaps. One unshadowed pass uses the
     // game's own diffuse and stove maps, never altering the source material.
+#else
+    // The first four episodes do not ship the Addressables catalog used
+    // by the Survival cabin. Keep the existing dark menu and shared ray shader.
+    private Transform room;
+    internal bool Empty=>true;
+    internal bool CaveSelected=>false;
+
+    internal TitleRoom(Func<string,GameObject> spawn,Action<string> log,bool cave,bool empty)
+    {
+        this.spawn=spawn;
+        this.log=log;
+    }
+
+    internal void Animate(float now)
+    {
+        if(!room)room=spawn("TLDVR-Black").transform;
+    }
+#endif
     private static AssetBundle lighting;
     private static string lightPath;
     private static Shader shader;
     internal static Shader PresentationShader=>shader;
     internal Transform Anchor=>room;
     internal void WarmLight()=>ReadLight();
+#if !WINTERMUTE
     private readonly Dictionary<(int id,int kind),Material> local=new();
+#endif
 
     private void ReadLight()
     {
@@ -440,6 +471,7 @@ internal sealed class TitleRoom : IDisposable
         }
         catch(Exception ex) { log($"native light fallback: {ex}"); }
     }
+#if !WINTERMUTE
 
     // The title camera is isolated from the scene's streaming cameras. Keep
     // only maps used here resident. Never replace an existing external request.
@@ -474,6 +506,80 @@ internal sealed class TitleRoom : IDisposable
         }
         if(requested.Count>0) log($"room textures released={cleared}/{requested.Count}");
         requested.Clear();
+    }
+
+    // One static mesh for every flake on both sides of the house. The vertex
+    // shader moves all four corners together in room space. There are no
+    // particle GameObjects, frame allocations, physics or per-eye randoms.
+    private Mesh squallMesh;
+    private void OutsideWeather()
+    {
+        const int flakesPerSide=7900;
+        var rng=new System.Random(26337);
+        float RandomUnit()=>(float)rng.NextDouble();
+        var vertices=new Vector3[flakesPerSide*8];
+        var seeds=new Vector3[vertices.Length];
+        var uv=new Vector2[vertices.Length];
+        var faces=new int[flakesPerSide*12];
+        for(int i=0;i<flakesPerSide*2;++i){
+            float d=RandomUnit();
+            var centre=new Vector3((i%2==0?1f:-1f)*(3.62f+6.83f*d),
+                RandomUnit()*6-1,RandomUnit()*24-12);
+            var seed=new Vector3(RandomUnit()*2-1,RandomUnit()*2-1,RandomUnit()*2-1);
+            int k=4*i,j=6*i;
+            for(int q=0;q<4;q++){
+                vertices[k+q]=centre;
+                seeds[k+q]=seed;
+                uv[k+q]=new Vector2(q&1,q>>1);
+            }
+            faces[j]=k;faces[j+1]=k+1;faces[j+2]=k+2;
+            faces[j+3]=k+2;faces[j+4]=k+1;faces[j+5]=k+3;
+        }
+        var flurry=spawn("TLDVR-CabinSquall");
+        flurry.transform.SetParent(room,false);
+        squallMesh=new Mesh{name="Cabin wind",vertices=vertices,normals=seeds,uv=uv,triangles=faces};
+        squallMesh.bounds=new Bounds(Vector3.up*2,new Vector3(23,8.5f,25));
+        flurry.AddComponent<MeshFilter>().sharedMesh=squallMesh;
+        var particles=flurry.AddComponent<MeshRenderer>();
+        particles.shadowCastingMode=ShadowCastingMode.Off;
+        particles.receiveShadows=false;
+        var fall=new Material(shader);
+        local.Add((0,26),fall);
+        Frame(fall);Transparent(fall,26,5,10,3010);
+        particles.sharedMaterial=fall;
+        var sky=new Material(shader);
+        local.Add((0,27),sky);
+        Frame(sky);sky.SetFloat("_Kind",27);sky.SetFloat("_Faces",0);
+        var mist=new Material(shader);
+        local.Add((0,29),mist);
+        Frame(mist);Transparent(mist,29,5,10,3008);
+        if(drifting.Result)mist.mainTexture=drifting.Result;
+        void Surround(float x,Material mat){
+            var o=GameObject.CreatePrimitive(PrimitiveType.Quad);
+            o.name="TLDVR-WeatherOutside";
+            o.layer=room.gameObject.layer;
+            var col=o.GetComponent<Collider>();
+            if(col){col.enabled=false;UnityEngine.Object.Destroy(col);}
+            o.transform.SetParent(room,false);
+            o.transform.localPosition=new Vector3(x,1.58f,0);
+            o.transform.localRotation=Quaternion.Euler(0,90,0);
+            o.transform.localScale=new Vector3(39,23,1);
+            var draw=o.GetComponent<MeshRenderer>();
+            draw.shadowCastingMode=ShadowCastingMode.Off;
+            draw.receiveShadows=false;
+            draw.sharedMaterial=mat;
+        }
+        foreach(var side in new[]{-1f,1f}){
+            Surround(side*12.2f,sky);
+            if(drifting.Result)Surround(side*7.26f,mist);
+            if(models[Pine].Result){
+                Place(new Piece(Pine,side*6.4f,-.58f,-4.5f,23));
+                Place(new Piece(Pine,side*8.15f,-.81f,-2.36f,186));
+                Place(new Piece(Pine,side*7.64f,-.55f,4.2f,-16));
+                Place(new Piece(Pine,side*9.39f,-1.15f,7.15f,130));
+            }
+        }
+        log($"Cabin exterior flakes={flakesPerSide*2} trees={pines.Count} spindrift={(bool)drifting.Result}");
     }
 
     private Material Lit(Material source,int kind)
@@ -587,7 +693,7 @@ internal sealed class TitleRoom : IDisposable
             draw.receiveShadows=false;
             int kind=p.Name=="OBJ_LakeCabinGlassA"?1:
                 name=="KeroseneLampBGlassMesh"?2:p.Name=="INTERACTIVE_PotBellyStove"?3:
-                p.Name=="STR_LakeCabinInteriorA"?4:p.Name==FrostA || p.Name==FrostB?5:p.Name==Glow?6:0;
+                p.Name=="STR_LakeCabinInteriorA"?4:p.Name==FrostA || p.Name==FrostB?5:p.Name==Glow?6:p.Name==Pine?28:0;
             if(cave)kind=p.Name switch
             {
                 Rock=>10, Fire=>11, Bag=>17, Snow=>13, Pine or Fir=>14,
@@ -607,15 +713,16 @@ internal sealed class TitleRoom : IDisposable
                 draw.sharedMaterials=surfaces.Select(m=>Lit(m,kind)).ToArray();
                 if(kind==1)
                 {
-                    // Local daylight drawn over the original glass only.
+                    // Preserve the glass geometry. The original emissive
+                    // backing would write depth before the outdoor snowfall.
                     if(!local.TryGetValue((0,1),out var daylight))
                     {
                         daylight=new Material(shader);
                         Frame(daylight);
-                        Transparent(daylight,1,1,1,3100);
+                        Transparent(daylight,1,5,10,3100);
                         local.Add((0,1),daylight);
                     }
-                    draw.sharedMaterials=surfaces.Append(daylight).ToArray();
+                    draw.sharedMaterials=surfaces.Select(_=>daylight).ToArray();
                 }
             }
             count++;
@@ -636,6 +743,7 @@ internal sealed class TitleRoom : IDisposable
         catch(Exception e) { log($"release: {e.Message}"); }
     }
 
+#endif
     internal static void CloseShader()
     {
         try { if(lighting) lighting.Unload(true); }
@@ -650,11 +758,14 @@ internal sealed class TitleRoom : IDisposable
         }
     }
 
+#if !WINTERMUTE
     public void Dispose()
     {
         try
         {
 
+            if(squallMesh)UnityEngine.Object.Destroy(squallMesh);
+            squallMesh=null;
             effects.Clear();
             foreach(var mat in local.Values) if(mat) UnityEngine.Object.Destroy(mat);
             local.Clear();
@@ -663,12 +774,19 @@ internal sealed class TitleRoom : IDisposable
         catch(Exception e) { log($"release: {e.Message}"); }
         ReleaseDetail();
         if(Empty){log("room released=0+0+0");return;}
-        if(!cave) { Release(windowA); Release(windowB); }
+        if(!cave) { Release(windowA); Release(windowB); Release(drifting); }
         else { Release(flakes); Release(drifting); }
         foreach(var h in models.Values) Release(h);
         foreach(var h in materials.Values) Release(h);
-        log($"room released={models.Count}+{materials.Count}+2");
+        log($"room released={models.Count}+{materials.Count}+{(cave?2:3)}");
         models.Clear();
         materials.Clear();
     }
+#else
+    public void Dispose()
+    {
+        if(room)UnityEngine.Object.Destroy(room.gameObject);
+        room=null;
+    }
+#endif
 }

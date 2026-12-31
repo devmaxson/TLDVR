@@ -97,14 +97,23 @@ public sealed partial class CoreMod
     private sealed class HubFingers {
         internal SkinnedMeshRenderer Draw;
         internal TrialRig.NativeWrist Wrist;
-        internal Vector3[] Open,Grip,Index,Thumb;
+        internal Vector3[] Open;
+        internal Vector3[][] Grip,Index,Thumb;
         internal Vector3 Last=new(-1,-1,-1);
         private int[] avatarMarkers;
         private Quaternion[] inverseNeutral;
         private Vector3 lastAvatar=new(-1,-1,-1);
 
         private Vector3 Sample(int i, Vector3 values) =>
-            Open[i]+Grip[i]*values.x+Index[i]*values.y+Thumb[i]*values.z;
+            Open[i]+Offset(Grip,i,values.x)+Offset(Index,i,values.y)+Offset(Thumb,i,values.z);
+
+        private static Vector3 Offset(Vector3[][] frames,int i,float value)
+        {
+            float frame=Mathf.Clamp(value*MotionHandPoseSampleCount,0f,frames.Length-1);
+            int k=Mathf.FloorToInt(frame);
+            if(k==frames.Length-1)return frames[k][i];
+            return Vector3.LerpUnclamped(frames[k][i],frames[k+1][i],frame-k);
+        }
 
         internal bool BindAvatar(ActorHand hand)
         {
@@ -149,6 +158,7 @@ public sealed partial class CoreMod
     }
     private readonly HubFingers[] hubFingers=new HubFingers[2];
     private readonly Vector3[] hubCurl=new Vector3[2];
+    private readonly float[] hubTrigger=new float[2];
     private TrialRig hubRig;
     private Wardrobe hubWear;
     private bool hubNativeHands,hubNativeFailed;
@@ -156,7 +166,9 @@ public sealed partial class CoreMod
     private void ReleaseTitleBody(){
         hubRig?.Dispose();hubWear?.Dispose();hubRig=null;hubWear=null;_hubBodyFault=false;
         hubNativeHands=hubNativeFailed=false;
-        hubFingers[0]=hubFingers[1]=null;_lateHubFault=false;
+        hubFingers[0]=hubFingers[1]=null;
+        hubCurl[0]=hubCurl[1]=Vector3.zero;
+        hubTrigger[0]=hubTrigger[1]=0;_lateHubFault=false;
     }
     private void UpdateHubAvatar(){
         if(!_hadTitleHands)return;
@@ -166,8 +178,19 @@ public sealed partial class CoreMod
             if(!h || !h.activeSelf)continue;
             var id=i==0?_leftControllerDeviceId:_rightControllerDeviceId;
             TryGetNativeXrFloat(id,"Grip",out float g);TryGetNativeXrFloat(id,"Trigger",out float t);
-            var target=new Vector3(Mathf.Clamp01(g),Mathf.Clamp01(Mathf.Max(g,t)),Mathf.Clamp01(g));
-            hubCurl[i]=Vector3.MoveTowards(hubCurl[i],target,Time.unscaledDeltaTime*13);
+            bool indexContact=TryGetNativeXrBool(id,"TriggerTouch",out var touched) && touched;
+            bool thumbContact=TryGetNativeXrBool(id,"ThumbTouch",out var thumb) && thumb;
+            float grip=Mathf.Clamp01(g);
+            float index=Mathf.Max(Mathf.Clamp01(t)*P5MaximumTriggerPose,indexContact?.18f:0f);
+            float curl=Mathf.InverseLerp(.55f,1f,grip)*(i==1?.14f:.18f);
+            var target=new Vector3(grip*.62f,index,thumbContact?(i==1?.16f:.20f):curl);
+            // The bare, empty gameplay hand closes the index with grip.
+            // Filter trigger independently so releasing grip with the trigger
+            // still pressed has the same crossover as UpdateMotionHandPose.
+            float fingers=SmoothHandPoseValue(hubCurl[i].x,target.x,14f);
+            hubTrigger[i]=SmoothHandPoseValue(hubTrigger[i],target.y,14f);
+            hubCurl[i]=new Vector3(fingers,Mathf.Max(fingers,hubTrigger[i]),
+                SmoothHandPoseValue(hubCurl[i].z,target.z,14f));
             hubFingers[i]?.Bend(hubCurl[i]);
         }
         try{
@@ -186,7 +209,8 @@ public sealed partial class CoreMod
                 var head=_titleEye.transform;
                 var floor=_shelter.transform.position-Vector3.up*HubFloorBelowOrigin;
                 if(!hubRig.FullBody)hubRig.SetMode(true,false);
-                bool native=!hubNativeFailed && titleHands[0].activeSelf && titleHands[1].activeSelf &&
+                // Temporary tracking loss must not swap the equipped hand meshes.
+                bool native=!hubNativeFailed &&
                     hubFingers[0].Wrist.Renderer && hubFingers[1].Wrist.Renderer;
                 if(native!=hubNativeHands)
                 {

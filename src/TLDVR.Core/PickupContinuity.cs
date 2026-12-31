@@ -52,7 +52,7 @@ public sealed partial class CoreMod
             }
             if(!finite)return;
             if(body.isKinematic || body.IsSleeping()){
-                ReconcileSettledRound(g);
+                if(!g.Vessel)ReconcileSettledRound(g);
                 return;
             }
             g.SafeRoundPose=true;
@@ -64,7 +64,11 @@ public sealed partial class CoreMod
             var delta=position-g.Gear.transform.position;
             var edge=bounds.center+delta;
             edge.y=bounds.min.y+delta.y;
+            bool first=!g.Sampled;
             var previous=g.Sampled?g.RoundBottom:edge;
+            // Small cookware can start a release already partly inside a stone.
+            // Test only the first few cm above its base, never a ceiling or another item.
+            if(g.Vessel && first)previous.y+=Mathf.Min(.075f,bounds.size.y*.61f);
             g.RoundBottom=edge;
             g.Sampled=true;
             if(velocity.y>.06f || (edge-previous).sqrMagnitude>.81f)return;
@@ -91,6 +95,13 @@ public sealed partial class CoreMod
             // picking it up still goes through the native gear interaction.
             float correction=chosen.point.y-edge.y+.002f;
             if(!float.IsFinite(correction) || Mathf.Abs(correction)>.8f)return;
+            if(g.Vessel){
+                if(correction<=.004f || g.Gear.IsAttachedToPlacePoint() || velocity.y>0)return;
+                body.position=position+Vector3.up*correction;
+                body.linearVelocity=Vector3.ProjectOnPlane(velocity,Vector3.up);
+                g.RoundBottom.y+=correction;
+                return;
+            }
             body.position=position+Vector3.up*correction;
             body.linearVelocity=Vector3.ProjectOnPlane(velocity,Vector3.up);
             if(body.linearVelocity.sqrMagnitude<.0225f && body.angularVelocity.sqrMagnitude<.64f)body.Sleep();

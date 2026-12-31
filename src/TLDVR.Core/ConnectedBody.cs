@@ -26,6 +26,9 @@ public sealed partial class TrialRig
         internal int[][] NativeCorrespondence;
         internal List<Material> WristMaterials;
         internal WristBend[] Bends;
+#if WINTERMUTE
+        internal Material HangarHand;
+#endif
     }
 
     private readonly Dictionary<(int Skin, int Left, int Right, bool CoatInset), ConnectedBodyState> connectedBodies = new();
@@ -206,7 +209,44 @@ public sealed partial class TrialRig
         if (body.Object != null) UnityEngine.Object.Destroy(body.Object);
         if (body.Mesh != null) UnityEngine.Object.Destroy(body.Mesh);
         foreach (var material in body.WristMaterials) DestroyWristMaterial(material);
+#if WINTERMUTE
+        if (body.HangarHand) UnityEngine.Object.Destroy(body.HangarHand);
+#endif
     }
+
+#if WINTERMUTE
+    // 2.25, Will's bare hands at the card table. The FPH skin normally
+    // receives the weapon camera's custom light. Here it shares a renderer
+    // with the lit wrist and sleeve. Match them without changing the owner
+    // of either texture or touching the wounded variant.
+    private static Material HangarLighting(List<Material> parts, NativeWrist[] wrists)
+    {
+        Material local = null;
+        try
+        {
+            if (wrists.Length != 2 || !wrists[0].Bare || !wrists[1].Bare ||
+                UnityEngine.SceneManagement.SceneManager.GetActiveScene().name is not ("Hangar" or "Hangar_STORY")) return null;
+            var hand = parts.FirstOrDefault(m => m && m.name == "CHA_FP_Hands_Will");
+            if (!hand || hand.shader?.name != "Shader Forge/TLD_StandardSkinned") return null;
+            var map = hand.mainTexture;
+            if (!map || map.name != "HMM_FP_Hands_Will" || map.width != 2048 || map.height != 2048) return null;
+            var shader = Shader.Find("Standard");
+            if (!shader || !shader.isSupported) return null;
+            local = new Material(shader);
+            local.name = "TLDVR Hangar Will";
+            local.mainTexture = map;
+            local.SetFloat("_Glossiness", .17f);
+            var positions = Enumerable.Range(0,parts.Count).Where(i => parts[i] == hand).ToArray();
+            foreach (var i in positions) parts[i] = local;
+            return local;
+        }
+        catch
+        {
+            if (local) UnityEngine.Object.Destroy(local);
+            return null;
+        }
+    }
+#endif
 
     private static void DestroyWristMaterial(Material material)
     {
@@ -318,6 +358,9 @@ public sealed partial class TrialRig
         var materials = new List<Material>();
         var createCharts = new List<(int Submesh, Func<WristSkin.AtlasReads, Material> Make)>();
         var wristMaterials = new List<Material>();
+#if WINTERMUTE
+        Material hangarHand = null;
+#endif
         var sources = new List<Renderer> { skin };
         var handSamples = new Dictionary<int, WristSurface.Sample>[2];
         var sourceRanges = new (int Start, int Count)[2];
@@ -433,8 +476,8 @@ public sealed partial class TrialRig
             var wrist = wrists[side];
             var native = nativeSurfaces[side];
             var (handCut, gloveSkin, innerGloveJoin) = handCuts[side];
-            // Fleece has a complete rolled hem of its own. Continue the
-            // forearm up to the hem without stretching red fabric over it.
+            // Fleece has its own dark ribbed hem. Continue those fibres to
+            // the sleeve instead of projecting the arm texture onto the join.
             bool fleeceCuff = wrist.OriginalHandAsset?.Contains("/FPH_FleeceMittens_",StringComparison.OrdinalIgnoreCase)==true;
             bool clothCuff = !wrist.Bare && gloveSkin < 0 && !innerGloveJoin && !fleeceCuff;
 
@@ -532,8 +575,20 @@ public sealed partial class TrialRig
                     if (float.IsFinite(nearest)) cuffLining = native.Materials[leather];
                 }
             }
+            bool fleeceLining=false;
+            if(fleeceCuff && !wrist.Bare){
+                var rib=native.Materials.FirstOrDefault(m=>m && m.mainTexture &&
+                    m.mainTexture.name.Equals("CLTH_GLV_Fleece_mitts",StringComparison.OrdinalIgnoreCase));
+                if(rib){cuffLining=rib;fleeceLining=true;}
+            }
             Vector2 BridgeUV(float around, float along)
             {
+                if(fleeceLining){
+                    // Local coordinates on the original fleece atlas. Mirror
+                    // each section so the join is continuous at the UV seam.
+                    float t=Mathf.PingPong(around*6,1);
+                    return new Vector2((170f+t*8+Mathf.Clamp01(along)*10-5)/196f,(166f-t*20)/196f);
+                }
                 if (cuffLining == null) return WristSkin.Chart(around, along, clothCuff);
                 float angle = 2f * Mathf.PI * around;
                 float b = 1f / 3f + .11f * Mathf.Cos(angle);
@@ -626,6 +681,42 @@ public sealed partial class TrialRig
                     previousDistances = stations;
                 }
                 JoinWristRows(submesh, previous, tip.Append(wrapTip).ToArray(), previousDistances, hLength);
+                if(cuffLining && !fleeceLining && wrist.OriginalHandAsset?.Contains("/FPH_BasicGloves_",StringComparison.OrdinalIgnoreCase)==true)
+                {
+                    // The interior of a bent cuff is visible from the palm.
+                    // Give this synthetic strip a reverse face, on the same bones.
+                    int end=submesh.Count;
+                    for(int i=0;i<end;i+=3){
+                        submesh.Add(submesh[i+2]);submesh.Add(submesh[i+1]);submesh.Add(submesh[i]);
+                    }
+                    // The standalone lining section is removed when joining the wrist.
+                    // Continue the sampled leather up to the glove mouth on the
+                    // joined hand too. Duplicate UVs only, never move the rig.
+                    int skinIndex=wrist.AnatomySubmesh;
+                    if(skinIndex>=0 && skinIndex<handCut.Faces.Length){
+                        var shell=faces[handSection+skinIndex];
+                        var remaining=new List<int>(shell.Count);
+                        var liner=new Dictionary<int,int>();
+                        int Lip(int vertex){
+                            if(liner.TryGetValue(vertex,out int ix))return ix;
+                            var sample=handCut.Vertices[vertex-handStart];
+                            ix=AppendVertex(native,sample,side);
+                            var radial=sample.Read(native.Positions)-wrist.Joint;
+                            uv[ix]=BridgeUV(Mathf.Repeat(radial.x*9,1),.5f);
+                            liner[vertex]=ix;
+                            return ix;
+                        }
+                        float Along(int ix)=>Vector3.Dot(handCut.Vertices[ix-handStart].Read(native.Positions)-wrist.Joint,wrist.Along);
+                        for(int i=0;i<shell.Count;i+=3){
+                            int a=shell[i],b=shell[i+1],c=shell[i+2];
+                            if((Along(a)+Along(b)+Along(c))/3f<.032f){
+                                int x=Lip(a),y=Lip(b),z=Lip(c);
+                                submesh.AddRange(new[]{x,y,z,z,y,x});
+                            }else remaining.AddRange(new[]{a,b,c});
+                        }
+                        faces[handSection+skinIndex]=remaining;
+                    }
+                }
             }
         }
 
@@ -666,6 +757,9 @@ public sealed partial class TrialRig
             obj.SetActive(false);
             var output = obj.AddComponent<SkinnedMeshRenderer>();
             output.sharedMesh = mesh;
+#if WINTERMUTE
+            hangarHand = HangarLighting(materials, wrists);
+#endif
             output.sharedMaterials = materials.ToArray();
             var joints = new List<Transform>(bendBones);
             for (int side = 0; side < bends.Length; side++)
@@ -687,6 +781,9 @@ public sealed partial class TrialRig
                 HandWeights = wrists.Select(w => Enumerable.Repeat(float.NaN,
                     w.Renderer.sharedMesh.blendShapeCount).ToArray()).ToArray(),
                 WristMaterials = wristMaterials,
+#if WINTERMUTE
+                HangarHand = hangarHand,
+#endif
                 Bends = bends,
                 HandEdges = handEdges, ContinuationEdges = correspondence, BodyRings = bodyEdges.Select(edge => edge.Length).ToArray(),
                 HandRings = handEdges.Select(edge => edge.Length).ToArray(), NativeCorrespondence = sourceRanges
@@ -695,6 +792,9 @@ public sealed partial class TrialRig
         catch
         {
             foreach (var material in wristMaterials) DestroyWristMaterial(material);
+#if WINTERMUTE
+            if (hangarHand) UnityEngine.Object.Destroy(hangarHand);
+#endif
             if (obj != null) UnityEngine.Object.Destroy(obj);
             UnityEngine.Object.Destroy(mesh);
             throw;

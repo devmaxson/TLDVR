@@ -15,7 +15,11 @@ public sealed partial class CoreMod
     private bool _p5HandGarmentRemovalFaultLogged;
     private static GearItem P5VisibleWornHandGarment()
     {
+#if !WINTERMUTE
         var gear=GameManager.GetPlayerAnimationComponent()?.m_ClothingSpawner?.m_WornHands.m_Clothing?.m_GearItem;
+#else
+        var gear=OutermostClothing(ClothingRegion.Hands);
+#endif
         return gear?.m_ClothingItem?.m_Region==ClothingRegion.Hands&&gear.m_InPlayerInventory
             &&gear.m_ClothingItem.IsWearing()?gear:null;
     }

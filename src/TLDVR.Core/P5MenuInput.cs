@@ -25,7 +25,11 @@ public sealed partial class CoreMod
         if(c==null || !c._sessionFocused || c.viewOnly || c._titleActive || c._p5LoadingPresentationActive)return true;
         try
         {
+#if !WINTERMUTE
             var item=__instance.GetCurrentlySelectedItem()?.m_GearItem;
+#else
+            var item=__instance.GetCurrentlySelectedGearItem();
+#endif
             if(!CanUnpack(item) || !item.m_InPlayerInventory || item.m_CantDropItem || !c.P5OwnsInventoryGear(item))return true;
             if(c.pendingVessel && Time.unscaledTime<c.pendingVesselUntil)return false;
             if(!c.CanReceiveVessel(true) && !c.CanReceiveVessel(false))return true;
@@ -64,7 +68,9 @@ public sealed partial class CoreMod
         if(!live || live.m_InPlayerInventory)return;
         try
         {
+#if !WINTERMUTE
             live.InitializeInteraction();
+#endif
             live.transform.position=anchor.position;
             BeginPhysicalGrab(hand,anchor,live,suppressItemInfoPresentation:true);
             if(hand.HeldItem==live)
@@ -203,6 +209,10 @@ public sealed partial class CoreMod
         _harmony.Patch(method, prefix: new HarmonyMethod(prefix));
         _p5MenuInputInstalled = true;
         InstallRadialPointer();
+        try{
+            _harmony.Patch(AccessTools.Method(typeof(UIButton),"OnClick",Type.EmptyTypes),
+                postfix:new HarmonyMethod(typeof(CoreMod),nameof(ObservedButtonClick)));
+        }catch(Exception e){LoggerInstance.Warning("Optional menu click check unavailable: "+e.GetType().Name);}
         foreach (var name in new[] {nameof(GameAudioManager.PlayGUISlider),nameof(GameAudioManager.PlayGUIScroll),
                                    nameof(GameAudioManager.PlayGUIButtonClick)})
         {
@@ -246,10 +256,12 @@ public sealed partial class CoreMod
             var legend=AccessTools.Method(typeof(Panel_ActionsRadial),"UpdateButtonLegend",Type.EmptyTypes);
             if(legend!=null)_harmony.Patch(legend,prefix:new HarmonyMethod(typeof(CoreMod),nameof(ShouldDrawRadialButtons)));
             _radialPointerInstalled = true;
+#if !WINTERMUTE
             try {
                 var place=AccessTools.Method(typeof(Panel_ActionsRadial),"ShowPlaceItemRadial",Type.EmptyTypes);
                 if(place!=null)_harmony.Patch(place,postfix:new HarmonyMethod(typeof(CoreMod),nameof(AddRoomActions)));
             } catch (Exception e) { LoggerInstance.Warning("Optional room actions unavailable: "+e.Message); }
+#endif
         }
         catch (Exception error) { ReportRadialFault(error); }
     }
@@ -333,7 +345,9 @@ public sealed partial class CoreMod
             if(c._handRadialSide!=0){
                 c._radialAcceptedSector=c._handRadialSector;
             }
+#if !WINTERMUTE
             if(c.ConfirmRoomArm(__instance,arm))return __exception;
+#endif
             c.mealFromWheel=Time.unscaledTime;
             if(c._handRadialSide<0)c.wheelPlacementUntil=Time.unscaledTime+.55f;
             // The native category callbacks populate another radial level.
@@ -453,9 +467,14 @@ public sealed partial class CoreMod
                 || _vrMenuPanels.Any(s => s.IsOpen && s.Panel != null && s.Panel.name != "Panel_Crafting")) return false;
             var panel = InterfaceManager.GetPanel<Panel_Crafting>();
             if (panel == null || !panel.IsEnabled()) return false;
+#if !WINTERMUTE
             var list = panel.m_ScrollBehaviour;
             var recipes = panel.m_FilteredBlueprints;
             if (list == null || recipes == null) return false;
+#else
+            var recipes=panel.m_FilteredBlueprintItems;
+            if(recipes==null || panel.m_BlueprintDisplays==null)return false;
+#endif
             var uv = new Vector3(pixels.x / Screen.width, pixels.y / Screen.height, 0f);
             BlueprintDisplayItem found = null;
             foreach (var row in panel.GetComponentsInChildren<BlueprintDisplayItem>(false))
@@ -471,12 +490,25 @@ public sealed partial class CoreMod
                 if (found != null) return false;
                 found = row;
             }
+#if !WINTERMUTE
             var bp = found?.GetBlueprintData();
+#else
+            var bp=found?.GetBlueprintItem();
+#endif
             if (bp == null) return false;
             int index = recipes.IndexOf(bp);
             if (index < 0) return false;
+#if !WINTERMUTE
             list.SetFocused(true);
             list.SetSelectedIndex(index, false, true);
+#else
+            // Legacy OnBlueprintDisplayClicked adds the scroll offset itself.
+            int visible=index-panel.m_CurrentBlueprintDisplayOffset;
+            var displays=panel.m_BlueprintDisplays;
+            if(visible<0 || visible>=displays.Count || displays[visible]!=found)return false;
+            panel.OnBlueprintDisplayClicked(visible);
+            if(panel.m_CurrentBlueprintIndex!=index)return false;
+#endif
             return true;
         }
         catch (Exception ex)
@@ -485,6 +517,13 @@ public sealed partial class CoreMod
             _recipePointerFaultLogged = true;
             return false;
         }
+    }
+
+    private bool checkingRelease,buttonCallback;
+    private static void ObservedButtonClick()
+    {
+        var c=Instance;
+        if(c!=null && c.checkingRelease)c.buttonCallback=true;
     }
 
     private void ProcessP5MenuMouse(UICamera camera,bool forceRelease=false)
@@ -610,11 +649,17 @@ public sealed partial class CoreMod
             if(released && ownsPress && valid && !_choiceShown && !mouse.dragStarted &&
                _menuAnchor.Stationary && mouse.current && mouse.current==mouse.pressed &&
                mouse.current.GetComponentInParent<UIButton>() is {} button && button &&
-               button.isEnabled && mouse.current.GetComponentInParent<BasicMenu>())
+               button.isEnabled && button.isActiveAndEnabled && !_sliderFeedback.Active &&
+               !mouse.current.GetComponentInParent<UISlider>() && !mouse.current.GetComponentInParent<UIDragScrollView>())
                 mouse.clickNotification=UICamera.ClickNotification.Always;
             _sliderFeedback.Dispatching=pressed;
+            bool same=released && ownsPress && mouse.current && mouse.pressed==mouse.current;
+            bool dragged=released && mouse.dragStarted;
+            checkingRelease=released && valid && ownsPress;
+            buttonCallback=false;
             try { camera.ProcessTouch(pressed, released); }
             finally {
+                checkingRelease=false;
                 _sliderFeedback.Dispatching=false;
                 if(released) _sliderFeedback.Active=false;
             }
@@ -624,7 +669,8 @@ public sealed partial class CoreMod
                 _p5MenuOwnedPressedWidget = mouse.pressed;
                 _p5MenuOwnedPressTime = mouse.pressTime;
             }
-            if(released)SupportNote(valid?"native release dispatched":"native release cancelled");
+            if(released)SupportNote(!valid?"native release cancelled":
+                $"native release same={same} drag={dragged} buttonCallback={buttonCallback}");
             if(released)_p5MenuOwnedPressedWidget=null;
             mouse.last = mouse.current;
             _controllerMenuMouseDown = held && (_controllerMenuMouseDown || pressed);

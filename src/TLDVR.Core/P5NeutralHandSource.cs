@@ -22,39 +22,75 @@ public sealed partial class CoreMod
         asset=null;var mesh=original.sharedMesh;if(mesh==null)return null;
         // Shared meshes can be present in more than one neutral rig. A change of
         // character in the same process must not retain the last actor's wrist.
+#if WINTERMUTE
+        var key=(mesh.GetInstanceID(),TLDVR.Core.WintermutePlayer.CurrentVoice==Il2Cpp.VoicePersona.Female);
+#else
         var key=(mesh.GetInstanceID(),Il2Cpp.PlayerManager.m_VoicePersona==Il2Cpp.VoicePersona.Female);
+#endif
         if(_p5NeutralHandTemplates.TryGetValue(key,out var cached)&&cached!=null){asset=_p5NeutralHandTemplatePaths[key];return cached;}
-        if(_p5NeutralHandBundle==null){
-            var iterator=AssetBundle.GetAllLoadedAssetBundles().Cast<Il2CppSystem.Collections.IEnumerable>().GetEnumerator();
-            while(iterator.MoveNext()){
-                var bundle=iterator.Current.TryCast<AssetBundle>();
-                if(bundle!=null&&bundle.name=="029767cd12cbc49bc622d37589ffb3ec.bundle"){
-                    _p5NeutralHandBundle=bundle;break;
+        AssetBundle source;
+        string[] paths;
+#if !WINTERMUTE
+        // The DLC hand is not part of the base hand bundle. Its mesh uses
+        // this spelling, while the actual prefab and gear use Tactical.
+        // Look only on a hand rebuild, and only in the already loaded DLC.
+        if (trialEnabled && mesh.name == "TackticalGlovesMesh")
+        {
+            source = null;
+            var loaded = AssetBundle.GetAllLoadedAssetBundles().Cast<Il2CppSystem.Collections.IEnumerable>().GetEnumerator();
+            while (loaded.MoveNext())
+            {
+                var bundle = loaded.Current.TryCast<AssetBundle>();
+                if (bundle != null && bundle.name == "eb0176cf6f11295c865d1621cbf764fb.bundle")
+                {
+                    source = bundle;
+                    break;
                 }
             }
-            _p5NeutralHandAssetNames=null;
+            if (source == null) return null;
+            paths = new[] { "Assets/ArtAssets/Characters/FP_Rig/Clothes/Hands/FPH_TacticalGloves_M.prefab" };
         }
-        if(_p5NeutralHandBundle==null)return null;
-        _p5NeutralHandAssetNames??=_p5NeutralHandBundle.GetAllAssetNames().Where(p=>
-            p.StartsWith("assets/artassets/characters/fp_rig/clothes/hands/",StringComparison.OrdinalIgnoreCase)
-            &&p.EndsWith(".prefab",StringComparison.OrdinalIgnoreCase)).ToArray();
-        if(_p5NeutralHandAssetNames.Length>64)throw new InvalidOperationException("Native hand asset set outside inspected bounded source");
+        else
+#endif
+        {
+            if(_p5NeutralHandBundle==null){
+                var iterator=AssetBundle.GetAllLoadedAssetBundles().Cast<Il2CppSystem.Collections.IEnumerable>().GetEnumerator();
+                while(iterator.MoveNext()){
+                    var bundle=iterator.Current.TryCast<AssetBundle>();
+                    if(bundle!=null&&bundle.name=="029767cd12cbc49bc622d37589ffb3ec.bundle"){
+                        _p5NeutralHandBundle=bundle;break;
+                    }
+                }
+                _p5NeutralHandAssetNames=null;
+            }
+            if(_p5NeutralHandBundle==null)return null;
+            _p5NeutralHandAssetNames??=_p5NeutralHandBundle.GetAllAssetNames().Where(p=>
+                p.StartsWith("assets/artassets/characters/fp_rig/clothes/hands/",StringComparison.OrdinalIgnoreCase)
+                &&p.EndsWith(".prefab",StringComparison.OrdinalIgnoreCase)).ToArray();
+            source = _p5NeutralHandBundle;
+            paths = _p5NeutralHandAssetNames;
+        }
+        if(paths.Length>64)throw new InvalidOperationException("Native hand asset set outside inspected bounded source");
         string preferred = trialEnabled ? mesh.name switch
         {
             "BareHand_M" => "/fph_barehands_m.prefab",
             "Hands_F" => "/fph_barehands_f.prefab",
             "FleeceMittens" => key.Item2 ? "/fph_fleecemittens_f.prefab" : "/fph_fleecemittens_m.prefab",
+#if WINTERMUTE
+            "BasicGloves" => TLDVR.Core.WintermutePlayer.CurrentVoice == Il2Cpp.VoicePersona.Female
+#else
             "BasicGloves" => Il2Cpp.PlayerManager.m_VoicePersona == Il2Cpp.VoicePersona.Female
+#endif
                 ? "/fph_basicgloves_f.prefab" : "/fph_basicgloves_m.prefab",
             _ => null
         } : null;
-        int first = preferred == null ? -1 : Array.FindIndex(_p5NeutralHandAssetNames,
+        int first = preferred == null ? -1 : Array.FindIndex(paths,
             path => path.EndsWith(preferred, StringComparison.OrdinalIgnoreCase));
-        for (int entry = first < 0 ? 0 : -1; entry < _p5NeutralHandAssetNames.Length; entry++)
+        for (int entry = first < 0 ? 0 : -1; entry < paths.Length; entry++)
         {
             if (entry == first) continue;
-            var path = _p5NeutralHandAssetNames[entry < 0 ? first : entry];
-            var prefab=_p5NeutralHandBundle.LoadAsset(path,Il2CppType.Of<GameObject>())?.TryCast<GameObject>();
+            var path = paths[entry < 0 ? first : entry];
+            var prefab=source.LoadAsset(path,Il2CppType.Of<GameObject>())?.TryCast<GameObject>();
             if(prefab==null||prefab.scene.IsValid())continue;
             var skins=prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true);
             if(skins.Length!=1||skins[0].sharedMesh!=mesh)continue;

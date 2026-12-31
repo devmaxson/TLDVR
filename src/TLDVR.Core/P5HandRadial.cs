@@ -233,10 +233,14 @@ public sealed partial class CoreMod
         if(_radialButtonWasDown){
             _radialButtonWasDown=false;
             int index=HandRadialIndex();
+#if !WINTERMUTE
             _radialRelease=(index>=0 && index!=_radialAcceptedSector) ||
                 (index<0 && roomArm && roomArm.gameObject.activeInHierarchy &&
                  roomArm.m_Sprite?.spriteName=="ico_SafehouseCustomization" &&
                  InterfaceManager.GetPanel<Panel_ActionsRadial>()?.m_Queue?.Count==2);
+#else
+            _radialRelease=index>=0 && index!=_radialAcceptedSector;
+#endif
         }
         return _radialRelease || _radialKeepSubmenu;
     }

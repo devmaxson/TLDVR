@@ -70,6 +70,16 @@ internal sealed class HandRadialCompositor : IDisposable
             draw.DrawRenderer(renderer, _hand, subMesh, 0);
     }
 
+    // A wrist label is meant to sit on the sleeve itself. Its protected
+    // pixels are the intersection of the HUD and the visible garment.
+    internal static void OnlyOnPlayer(Material material)
+    {
+        material.SetInt("_Stencil", MaskBits);
+        material.SetInt("_StencilComp", (int)CompareFunction.Equal);
+        material.SetInt("_StencilReadMask", MaskBits);
+        material.SetInt("_StencilWriteMask", 0);
+    }
+
     public static void ExcludePlayer(Material material)
     {
         material.SetInt("_Stencil", Footprint);

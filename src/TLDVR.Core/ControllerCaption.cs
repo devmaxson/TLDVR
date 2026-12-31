@@ -24,7 +24,7 @@ public sealed partial class CoreMod
     [return:MarshalAs(UnmanagedType.U1)]
     private static extern bool HintSource(uint device,ulong action,uint index,uint flags,out IntPtr name);
 
-    private string BoundKey(bool right,bool primary)
+    private string BoundKey(bool right,bool primary,bool includeComponent=false)
     {
         if(viewOnly || !_sessionStarted || !_sessionFocused)return "";
         string profile="";
@@ -49,6 +49,14 @@ public sealed partial class CoreMod
                 }
             }
         }catch(Exception){ /* Fall back to the current interaction profile. */ }
+        if(includeComponent && component.Length is >0 and <=48 &&
+           !component.Equals("SecondaryButton",StringComparison.OrdinalIgnoreCase)){
+            var text=component.Trim();
+            if(!text.Contains('[') && !text.Contains(']') && !text.Contains('\n')){
+                var caption=ControllerCaption.Key("",text,right,primary);
+                return caption.Length>0?caption:text;
+            }
+        }
         return ControllerCaption.Key(profile,component,right,primary);
     }
 

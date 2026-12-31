@@ -9,7 +9,11 @@ public sealed partial class CoreMod
     {
         if(s.Type!=GunType.Revolver||s.ExtractorAttempted)return;
         s.ExtractorAttempted=true;
+#if !WINTERMUTE
         _p5EjectionReady=s.Gear.m_GunItem.m_CasingData?.PrefabReference!=null;
+#else
+        _p5EjectionReady=s.Gear.m_GunItem.m_CasingPrefab!=null;
+#endif
         var part=s.Root.GetComponentsInChildren<MeshFilter>(true).SingleOrDefault(f=>RevolverParts.Extractor(f.name,RevolverParts.Variant(s.Gear.name)));
         if(part?.sharedMesh?.isReadable!=true||s.Chambers?.Length!=6)return;
         var vertices=part.sharedMesh.vertices;var indices=part.sharedMesh.triangles;var triangles=new List<P5SupportTriangle>();
@@ -59,7 +63,11 @@ public sealed partial class CoreMod
         int liveBefore=gun.NumRoundsInClip(),spentBefore=gun.NumSpentCasingsInClip(),stockBefore=inventory.GetAmmoAvailableForWeapon(s.Gear);
         var state=P5Mechanism(s.Gear);
         var spentPorts=Enumerable.Range(0,6).Where(i=>state.Chambers[i]==2).ToArray();var livePorts=state.Order.ToArray();
+#if !WINTERMUTE
         if(gun.IsSwappingAmmo||!gun.TryGetSelectedAmmo(out var selected))return;
+#else
+        if(!gun.TryGetSelectedAmmo(out var selected) || !gun.m_CasingPrefab)return;
+#endif
         _p5EjectPort=liveBefore;
         // Native26: the vanilla shell-discharge callback produced no observed
         // Revolver world Gear. Stop intercepting that family. Use the exact
@@ -68,10 +76,19 @@ public sealed partial class CoreMod
         var cases=new List<GearItem>();
         try{
             for(int i=0;i<spentBefore;i++){
+#if !WINTERMUTE
                 var casing=player.InstantiateItemAtPlayersFeet(gun.m_CasingData.PrefabReference,1);
                 if(casing==null||casing.m_InPlayerInventory||casing.GearItemData!=gun.m_CasingData)
+#else
+            var casing=player.InstantiateItemAtPlayersFeet(gun.m_CasingPrefab,1);
+            if(!casing || casing.m_InPlayerInventory || casing.m_AmmoCasingItem?.m_AmmoForGunType!=gun.m_GunType)
+#endif
                     throw new InvalidOperationException("Native spent-case world factory did not yield its own real case");
+#if !WINTERMUTE
                 cases.Add(casing);PlaceP5EjectedGear(s,casing,spentPorts[i]);casing.InitializeInteraction();
+#else
+                cases.Add(casing);PlaceP5EjectedGear(s,casing,spentPorts[i]);
+#endif
             }
         }catch{
             foreach(var created in cases)if(created!=null&&!created.m_InPlayerInventory)UnityEngine.Object.Destroy(created.gameObject);
@@ -85,7 +102,11 @@ public sealed partial class CoreMod
         var unloaded=new List<GearItem>();
         for(int i=0;i<liveBefore;i++){
             int condition=gun.GetAmmoCondition(i);
+#if !WINTERMUTE
             var owned=player.InstantiateItemInPlayerInventory(selected.PrefabReference,1,condition/100f,0);
+#else
+            var owned=player.InstantiateItemInPlayerInventoryWithCondition(selected,1,condition/100f,false);
+#endif
             if(owned==null||inventory.GetAmmoAvailableForWeapon(s.Gear)!=stockBefore+i+1)throw new InvalidOperationException("Native live unload did not return one real payload");
             unloaded.Add(owned);
         }
@@ -94,7 +115,11 @@ public sealed partial class CoreMod
             var owned=unloaded[i];s.EjectedLive++;
             var round=DropP5NativeOwnedSingleAmmo(owned);
             if(round==null||round.m_InPlayerInventory||round.m_StackableItem?.m_Units!=1)throw new InvalidOperationException("Native unload Drop failed; remaining real round stays in Backpack");
+#if !WINTERMUTE
             round.InitializeInteraction();PlaceP5EjectedGear(s,round,livePorts[i]);
+#else
+            PlaceP5EjectedGear(s,round,livePorts[i]);
+#endif
             if(inventory.GetAmmoAvailableForWeapon(s.Gear)!=stockBefore+unloaded.Count-i-1)throw new InvalidOperationException("Native live ejection changed spare stock");
         }
         if(liveBefore>0)gun.PlayCasingAudio(liveBefore);

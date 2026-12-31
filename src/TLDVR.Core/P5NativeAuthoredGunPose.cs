@@ -26,10 +26,14 @@ public sealed partial class CoreMod
         IsP5OriginalLightHand(hand) || IsP5OriginalShortwaveHand(hand) || IsP5OriginalCameraHand(hand);
 
     private static bool IsP5OriginalCameraHand(PhysicalHandGrabState hand) =>
+#if !WINTERMUTE
         hand?.NativeEquippedItem is { } gear && gear && gear.name == "GEAR_Camera" && gear.m_GunItem?.m_GunType == GunType.Camera
         && hand.NativeWeapon?.name == "Cine_Camera(Clone)" && hand.NativeWeapon.m_Renderable?.name == "Cine_Camera:GAME_DATA"
         && hand.NativeVisualBound && !hand.NativeReleasePending
         && GameManager.GetPlayerManagerComponent()?.m_ItemInHands == gear;
+#else
+        false; // No camera item in the original campaign.
+#endif
 
     private static bool IsP5OriginalLightHand(PhysicalHandGrabState h)
     {
@@ -123,6 +127,19 @@ public sealed partial class CoreMod
         internal static void Play(ref PlayableGraph graph){ModeNative(ref graph,DirectorUpdateMode.Manual);PlayNative(ref graph);}
         internal static void Destroy(ref PlayableGraph graph)=>DestroyNative(ref graph);
     }
+    private RuntimeAnimatorController warmPaperController;
+    private AnimationClip warmPaperClip;
+    private void PreparePaperClip()
+    {
+        var controller=GameManager.GetPlayerAnimationComponent()?.m_Animator?.runtimeAnimatorController;
+        if(!controller || (warmPaperClip && warmPaperController==controller))return;
+        var clips=controller.animationClips.Where(c=>c && c.name=="FPH_LightSource_Match_Lit_Idle" &&
+                Mathf.Abs(c.length-2.4f)<.00001f)
+            .GroupBy(c=>c.GetInstanceID()).Select(g=>g.First()).ToArray();
+        if(clips.Length!=1 || clips[0].humanMotion)return;
+        warmPaperController=controller;
+        warmPaperClip=clips[0];
+    }
     private P5AuthoredGunPose GetP5AuthoredGunPose(PhysicalHandGrabState hand,bool mechanicalGrip=false,bool mechanicalClosing=false,GearItem cartridge=null,FirstPersonWeapon cartridgeSource=null)
     {
         bool originalLight=IsP5OriginalLightHand(hand);
@@ -189,7 +206,9 @@ public sealed partial class CoreMod
             // The native controller contains homonymous reload clips. Match the
             // original name AND measured length, as qualified by source helper45.
             if(cartridgeGrip){clip="FPH_FlareGun_Reload";gunClip="FlareGun_Reload";}
-            var handClip=Exact(player,clip,stone?2.5f:camera?1.6666667f:shortwave?7.7333336f:match?2.4f:originalLight?6.3333335f:cartridgeGrip?5.4f:mechanicalGrip?mechanicalLength:-1);
+            var handClip=match && _woodMatch?.Paper==true && warmPaperClip &&
+                player.runtimeAnimatorController==warmPaperController && warmPaperClip.name==clip
+                ? warmPaperClip : Exact(player,clip,stone?2.5f:camera?1.6666667f:shortwave?7.7333336f:match?2.4f:originalLight?6.3333335f:cartridgeGrip?5.4f:mechanicalGrip?mechanicalLength:-1);
             var originalGunClip=stone||shortwave?null:Exact(weapon,gunClip,camera?1.6666667f:-1f);
             Transform body,bodySource=null;
             Matrix4x4 liveBodyToDetached;

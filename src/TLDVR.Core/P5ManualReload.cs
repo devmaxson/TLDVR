@@ -305,11 +305,19 @@ public sealed partial class CoreMod
         if(s.Amount<.96f||!grip.Held||!IsP5SingleLiveAmmo(ammo)||ammo.m_InPlayerInventory
             ||ammo.m_AmmoItem.m_AmmoForGunType!=gun.m_GunType||gun.NumRoundsInClip()+gun.NumSpentCasingsInClip()>=gun.m_ClipSize
             ||!gun.TryGetSelectedAmmo(out var selected))return;
+#if !WINTERMUTE
         var compatible=selected==ammo.GearItemData;
+#else
+        var compatible=selected==ammo.name;
+#endif
         var shared=ammo.m_StackableItem?.m_ShareStackWithGear;
         if(!compatible&&shared!=null)foreach(var nativeStack in shared){
             var peer=nativeStack?.GetComponent<GearItem>();
+#if !WINTERMUTE
             if(peer?.GearItemData==selected&&peer.m_AmmoItem?.m_AmmoForGunType==gun.m_GunType){compatible=true;break;}
+#else
+            if(peer && peer.name==selected && peer.m_AmmoItem?.m_AmmoForGunType==gun.m_GunType){compatible=true;break;}
+#endif
         }
         if(!compatible)return;
         if(s.Type==GunType.Rifle){
@@ -370,7 +378,11 @@ public sealed partial class CoreMod
         if(primary==null||_menuWasOpen||_inspectModeActive||GameManager.GetPlayerAnimationComponent()?.IsReloading()==true){ClearP5ManualReload();return;}
         EnsureP5ManualReload(primary);var s=_p5ManualReload;if(s==null)return;
         var mechanism=P5Mechanism(s.Gear);
+#if STORY
+        if(s.Type==GunType.Rifle&&mechanism.RifleNativeReloadObserved&&nativeAnimation?.IsAllowedToFire(true)==true){
+#else
         if(s.Type==GunType.Rifle&&mechanism.RifleNativeReloadObserved&&nativeAnimation?.IsAllowedToFire(true,s.Type)==true){
+#endif
             // A completed/legitimately cancelled authored native reload owns its
             // own closed-ready mechanism. Keep native Fire eligibility; never
             // leave a stale VR pending-cycle gate after handing control back.

@@ -49,7 +49,12 @@ public sealed partial class CoreMod
     {
         bool wasVisible = trialRig?.FullBody == true;
         long begin = System.Diagnostics.Stopwatch.GetTimestamp();
+#if WINTERMUTE
+        pairedFrame=-1;
+        try{UpdateTrial();}finally{PresentCaptive(pairedFrame==Time.frameCount);}
+#else
         UpdateTrial();
+#endif
         try { SampleTrialPosture((System.Diagnostics.Stopwatch.GetTimestamp() - begin) * 1000.0
             / System.Diagnostics.Stopwatch.Frequency); }
         catch (Exception) { } // Optional evidence cannot interrupt the presentation.

@@ -413,6 +413,7 @@ public sealed partial class CoreMod
     private float _returnDeadline, _contextUntil;
     private int _returnFrame=-1;
 
+#if !WINTERMUTE
     private static void ScatterAfterDaze(PlayerStruggle __instance,GearItem __state)
     {
         if(!__state || Instance==null || !Instance._dazedHere)return;
@@ -438,6 +439,7 @@ public sealed partial class CoreMod
             }
         }catch(Exception e){Instance.LoggerInstance.Warning($"VR daze scatter {e.GetType().Name}");}
     }
+#endif
 
     private static void NoticeDaze(PlayerStruggle __instance,out GearItem __state)
     {
@@ -497,7 +499,9 @@ public sealed partial class CoreMod
             if(!TryGetLiveGearItem(world,out var live) || live.m_InPlayerInventory)return null;
             try
             {
+#if !WINTERMUTE
                 live.InitializeInteraction();
+#endif
                 live.transform.position=anchor.position;
                 BeginPhysicalGrab(hand,anchor,live,suppressItemInfoPresentation:true);
                 if(hand.HeldItem==live)

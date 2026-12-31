@@ -15,7 +15,6 @@ public sealed partial class CoreMod
     private string vrFile;
     private int vrHover,vrDrag=-1,vrCancelFrame=-1,vrLastAction=-1;
     private int[] vrRows;
-    private bool vrMore;
     private float vrX;
     private Transform vrOwner;
     private GameObject vrSurface;
@@ -56,7 +55,10 @@ public sealed partial class CoreMod
             // Harness writes only to the per-test profile chosen by its launcher.
             bool isolated=Environment.GetEnvironmentVariable("TLDVR_SIM_ISOLATED_DESKTOP")=="1"
                 || Environment.GetEnvironmentVariable("TLDVR_EVIDENCE_CLASS")=="SIMULATOR";
-            var folder=isolated ? Environment.GetEnvironmentVariable("TLDVR_OPTIONS_TEST_FOLDER")
+            var testFolder=Environment.GetEnvironmentVariable("TLDVR_OPTIONS_TEST_FOLDER");
+            bool hmdCopy=Environment.GetEnvironmentVariable("TLDVR_EVIDENCE_CLASS")=="HUMAN-HMD"
+                && !string.IsNullOrEmpty(testFolder);
+            var folder=isolated || hmdCopy ? testFolder
                 : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if(!string.IsNullOrWhiteSpace(folder) && Path.IsPathFullyQualified(folder)){
                 vrFile=Path.Combine(folder,"TLDVR","VR-Optionen.ini");
@@ -72,7 +74,7 @@ public sealed partial class CoreMod
             }
         }
         catch(Exception e){LoggerInstance.Warning("VR-OPTIONS defaults retained: "+e.Message);}
-        vrPrefs.SetSwitch(0,trialFull);
+        if(!viewOnly && !vrPrefs.ViewOnly)vrPrefs.SetSwitch(0,trialFull);
         LoggerInstance.Msg("VR-OPTIONS profile="+(vrFile==null?"volatile":File.Exists(vrFile)?"loaded":"initial")+" "+VrSummary());
     }
 
@@ -216,11 +218,22 @@ public sealed partial class CoreMod
             int insert=items.Count;
             for(int i=0;i<items.Count;i++){
                 if(items[i].m_Id=="Visuals"){ insert=i+1; break; }
+#if STORY
+                // 2.25's PC list has Display and Quality, no Visuals. Its
+                // ninth model has no button until scrolled into view.
+                if(items[i].m_Id=="Quality")insert=i+1;
+#endif
             }
+#if STORY
+            if(!PrepareStoryOptions(menu))return;
+#endif
             var model=items[Math.Max(0,insert-1)];
             var added=menu.AddItem("TLDVR_Settings",7263,insert,"VR",
                 lang.Description,"",
                 vrMenuAction,model.m_NormalTint,model.m_HighlightTint);
+#if STORY
+            if(added==null)return;
+#endif
             added.m_Selectable=true;
             int at=items.IndexOf(added);
             if(at>=0 && at!=insert){ items.RemoveAt(at);items.Insert(insert,added); }
@@ -243,7 +256,8 @@ public sealed partial class CoreMod
             RefreshOptionHints(true);
             vrImperial=ReadVrImperial();
             vrWords=VrLocale.For(Localization.Language);vrHover=0;vrDrag=-1;vrSaveError=false;
-            vrMore=false;vrDraft=vrPrefs.Copy();vrDraft.SetSwitch(0,trialFull);
+            vrDraft=vrPrefs.Copy();
+            if(!viewOnly)vrDraft.SetSwitch(0,trialFull);
             if(viewOnly)OpenClassicOptions(panel);
             vrOpen=true;vrLastAction=Time.frameCount;
             _p5MenuRequiresNeutral=true;
@@ -326,6 +340,7 @@ public sealed partial class CoreMod
     {
         vrStepArmed=false;vrStepDirection=0;
         RestoreClassicOptions();
+        RestoreOptionsList();
         vrOpen=false;vrDraft=null;vrHover=0;vrDrag=-1;vrOwner=null;
         try{optionsKey.Clear();}catch(Exception){}
         if(vrSurface){vrSurface.SetActive(false);Object.Destroy(vrSurface);}
@@ -337,8 +352,8 @@ public sealed partial class CoreMod
         bool prevLeft=vrX<551;
         vrX=u*1280;
         if(prevLeft!=(vrX<551))vrDrawDirty=true;
-        int hover=VrPreferences.Hit(vrX,(1-v)*720,vrRows);
-        if(hover==(vrMore?8:9))hover=0;
+        float y=(1-v)*720;
+        int hover=VrPreferences.Hit(vrX,y,vrRows);
         if(hover!=vrHover){vrHover=hover;vrDrawDirty=true;}
     }
     private int vrPointFrame=-1;
@@ -417,15 +432,10 @@ public sealed partial class CoreMod
                     GameAudioManager.PlayGUIButtonClick();
                 }
             }
-            else if(id==8 || id==9){
-                if((id==8)==vrMore)return true;
-                vrMore=id==8;
-                vrHover=viewOnly?(vrMore?9:8):0;
-                LayoutVrRows();
-                GameAudioManager.PlayGUIButtonClick();
-            }
             else if(id==2){
-                vrDraft=new VrPreferences();
+                // Reset only the settings on offer in original-input VR.
+                if(viewOnly && vrDraft.ViewOnly)vrDraft.ResetClassic();
+                else vrDraft=new VrPreferences();
                 LayoutVrRows();VrClickSound();
             }
             else if(id==4){CloseVrOptions(false);VrClickSound();}

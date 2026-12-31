@@ -20,7 +20,11 @@ public sealed partial class CoreMod
         GameManager.GetPlayerManagerComponent()?.m_IceFishingHole==iceCatchOwner;
     private void ClearIceCatch()
     {
+#if !WINTERMUTE
         if(HasRewardView)LeaveReward();else EndCatchView();
+#else
+        EndCatchView();
+#endif
         iceCatchOwner=null;
         if(iceCatchText?.Root!=null) UnityEngine.Object.Destroy(iceCatchText.Root);
         iceCatchText=null;
@@ -29,7 +33,11 @@ public sealed partial class CoreMod
     {
         var physical=_sessionStarted && !_titleActive && ProcessCatch();
         if(HasRewardView)return;
+#if !WINTERMUTE
         if(iceCatchOwner==null || !_sessionStarted || _titleActive || (!IsIceCatch && !iceCatchOwner.IsFishingInProgress)){
+#else
+        if(iceCatchOwner==null || !_sessionStarted || _titleActive || (!IsIceCatch && !iceCatchOwner.IsFishingInProgress())){
+#endif
             if(iceCatchText!=null || iceCatchOwner!=null) ClearIceCatch();
             return;
         }
@@ -109,10 +117,15 @@ public sealed partial class CoreMod
     }
     private static void KeepStudyView(Panel_Inventory_Examine __instance,ref bool __1){
         if(Instance?._sessionStarted==true && !Instance.viewOnly &&
+#if !WINTERMUTE
            (__instance.m_ReadInProgress || __instance.IsResearchItem()))__1=false;
+#else
+            (__instance.m_ReadInProgress || __instance.m_GearItem?.m_ResearchItem!=null))__1=false;
+#endif
     }
     private float MeterWidth(){
         if(StudyProgressActive)return .133f;
+        if(pendingTin is {Started:true,Research:false,OpeningFinished:false})return HeldFoodProgressWidth;
         if(_xrWorldCamera==null)return .18f;
         float distance=Vector3.Distance(_xrWorldCamera.transform.position,icePoint);
         return iceHandler==IntPtr.Zero ? Mathf.Clamp(distance*.265f,.152f,.356f)
@@ -129,7 +142,11 @@ public sealed partial class CoreMod
     private bool IcePanelHandoff()
     {
         if(IsIceCatch)return true;
+#if !WINTERMUTE
         if(iceCatchOwner==null || !iceCatchOwner.IsFishingInProgress)return false;
+#else
+        if(iceCatchOwner==null || !iceCatchOwner.IsFishingInProgress())return false;
+#endif
         var bar=InterfaceManager.GetPanel<Panel_GenericProgressBar>();
         return bar==null || !bar.IsEnabled() || bar.m_Slider==null ||
             !bar.m_Slider.gameObject.activeInHierarchy || bar.IsPaused() || bar.m_handler==null;
@@ -173,13 +190,23 @@ public sealed partial class CoreMod
             // accelerated time. Waiting for strikes must still show that
             // exact artwork without starting the accelerated clock.
             var panel=working.Panel;
+#if !WINTERMUTE
             timer.m_activeAccelerator=panel.Cast<Il2CppTLD.UI.IAccelerateTimeProvider>();
             timer.m_CancelCallback=panel.GetCancelAction();
+#else
+            if(!panel || timer.m_Active && timer.m_CancelCallback?.Target?.TryCast<Panel_BreakDown>()!=panel)return false;
+            timer.m_CancelCallback=(Action)panel.OnCancel;
+#endif
             timer.SetActive(true,false);
             if(timer.m_ActionObject && !timer.m_ActionObject.activeSelf)timer.m_ActionObject.SetActive(true);
             if(!timer.m_Slider.gameObject.activeSelf)timer.m_Slider.gameObject.SetActive(true);
+#if !WINTERMUTE
             if(timer.m_Label_Action)timer.m_Label_Action.text=panel.GetActionText();
             if(timer.m_Sprite_Action)timer.m_Sprite_Action.spriteName=panel.GetSpriteName();
+#else
+            if(timer.m_Label_Action)timer.m_Label_Action.text=panel.m_BreakDownNameLabel?.text??string.Empty;
+            if(timer.m_Sprite_Action)timer.m_Sprite_Action.spriteName=timer.m_IconNameBreakingDown;
+#endif
             timer.m_Slider.value=working.Count/(float)working.Required;
         }
         if(working?.View!=null && working.Owns && iceProgress?.Root && iceProgress.Source && Time.timeScale>0 &&
@@ -188,7 +215,11 @@ public sealed partial class CoreMod
             return true;
         }
         if(timer==null || (!timer.m_Active && !manualWork) || timer.m_Slider==null || Time.timeScale<=0f)return false;
+#if !WINTERMUTE
         var provider=manualWork?working.Panel.Cast<Il2CppTLD.UI.IAccelerateTimeProvider>():timer.m_activeAccelerator;
+#else
+        Il2CppSystem.Object provider=manualWork?working.Panel:timer.m_CancelCallback?.Target;
+#endif
         if(provider==null && !StudyProgressActive)return false;
         var examine=provider?.TryCast<Panel_Inventory_Examine>();
         var dismantle=provider?.TryCast<Panel_BreakDown>();
@@ -196,8 +227,13 @@ public sealed partial class CoreMod
         bool study=StudyProgressActive || provider?.TryCast<CharcoalItem>()!=null || provider?.TryCast<ResearchItem>()!=null ||
             (examine!=null && examine.m_ReadInProgress && examine.m_GearItem?.m_ResearchItem!=null);
         if(!study && !makingBait && (dismantle==null || !dismantle.m_IsBreakingDown)){
+#if !WINTERMUTE
             var craft=provider.TryCast<Panel_Crafting>()?.m_CraftingOperation;
             if(craft==null || !craft.InProgress || craft.Blueprint?.m_CraftedResultGear==null)
+#else
+            var craft=provider.TryCast<Panel_Crafting>();
+            if(!craft || !craft.m_CraftingInProgress || craft.m_SelectedBPI?.m_CraftedResult==null)
+#endif
                 return false;
         }
         foreach(var state in _vrMenuPanels){
@@ -211,6 +247,7 @@ public sealed partial class CoreMod
         // The native clock half-dims the world behind the flat progress UI.
         // Return just that transition to clear when our world timer replaces
         // the panel. Never touch fades with callbacks, full fades or pauses.
+#if !WINTERMUTE
         if(CameraFade.m_OnFadeFinished==null &&
            ((study && CameraFade.m_TargetAlpha>.01f) ||
             (iceProgress!=null && iceProgress.Source==source && Mathf.Abs(CameraFade.m_TargetAlpha-.5f)<.001f &&
@@ -218,6 +255,9 @@ public sealed partial class CoreMod
         {
             CameraFade.FadeTo(0f,.06f,0f,null);
         }
+#else
+        // Scripted fades share the campaign camera. Keep their callbacks and timing native.
+#endif
         if(study){
             var head=_xrWorldCamera.transform;
             if(iceProgress==null || iceProgress.Root==null || iceProgress.Source!=source){
@@ -266,7 +306,11 @@ public sealed partial class CoreMod
             }
             iceRotation=Quaternion.LookRotation(icePoint-head.position,Vector3.up);
             iceProgress=BindP5NativePiece("Fishing supplies",source,Vector2.zero,.18f);
+#if !WINTERMUTE
             LoggerInstance.Msg($"Spatial supply timer icon={timer.m_Sprite_Action?.spriteName} at={icePoint} eye={head.position} start={CameraFade.m_StartAlpha} target={CameraFade.m_TargetAlpha} active={CameraFade.IsFading} cb={CameraFade.m_OnFadeFinished!=null}");
+#else
+            LoggerInstance.Msg($"Spatial supply timer icon={timer.m_Sprite_Action?.spriteName} at={icePoint} eye={head.position}");
+#endif
             if(iceProgress==null)return false;
         }
         ShowIceDisplay();
@@ -410,7 +454,9 @@ public sealed partial class CoreMod
         var anchor=hand.Right?_rightControllerAnchor:_leftControllerAnchor;
         var world=pending.Tin.Drop(1,false,false,false);
         if(!TryGetLiveGearItem(world,out var item) || item.m_InPlayerInventory)return;
+#if !WINTERMUTE
         item.InitializeInteraction();
+#endif
         if(item.GetComponentInChildren<MeshSwapItem>(true) is { } swap && swap)swap.Update();
         item.transform.SetPositionAndRotation(pending.DropPosition,pending.DropRotation);
         if(!pending.DropRequested && anchor && TinGrip(hand) && !HandOwnsItem(hand)){
@@ -477,10 +523,7 @@ public sealed partial class CoreMod
                 iceProgress=BindP5NativePiece("Can opening",source,Vector2.zero,.18f);
             }
             if(iceProgress!=null){
-                if(pending.TinView && pending.TinView.gameObject.activeSelf){
-                    var eye=_xrWorldCamera.transform;
-                    icePoint=pending.TinView.position+eye.up*.15f+eye.forward*.025f;
-                }
+                icePoint=HeldFoodProgressPoint(_xrWorldCamera.transform);
                 walkingIce=progress.CanUserCancelAction();
                 ShowIceDisplay();return true;
             }
@@ -520,11 +563,18 @@ public sealed partial class CoreMod
             if(iceProgress!=null||iceHole!=null)ResetIceDisplay();
             return;
         }
+#if !STORY
+        if(cutView!=null && TryShowHarvestClock())return;
+#endif
         if(TryShowFishingSupplyProgress())return;
         var progress=InterfaceManager.GetPanel<Panel_GenericProgressBar>();
         var fire=progress && progress.IsEnabled()?progress.m_handler?.Target?.TryCast<Fire>():null;
         if(progress && progress.IsEnabled() && progress.m_handler!=null && Fire.IsStartingFireUIInProgress()){
+#if !WINTERMUTE
             fire??=InterfaceManager.GetPanel<Panel_FireStart>()?.m_FireplaceInteraction?.Fire;
+#else
+            fire??=InterfaceManager.GetPanel<Panel_FireStart>()?.m_FireplaceInteraction;
+#endif
         }
         if(fire && Fire.IsStartingFireUIInProgress() && progress.m_Slider){
             var fireSource=progress.m_Slider.transform;
@@ -561,7 +611,11 @@ public sealed partial class CoreMod
         // A physical strike dispatches PerformInteraction and UseTool together.
         // The intermediate tool panel can already be hidden on the first frame.
         if(clearing)iceHole=clear.m_IceFishingHole??iceBorrowed?.Hole??iceHole;
+#if !WINTERMUTE
         if(iceHole==null||(!clearing && (iceHole.m_State!=FishingState.ActiveFishing ||
+#else
+        if(iceHole==null||(!clearing && (!iceHole.IsFishingInProgress() ||
+#endif
             (direct==null && (fish==null || owner?.TryCast<Panel_IceFishing>()!=fish))))){
             if(iceProgress!=null)ReleaseIceDisplay();
             return;
@@ -593,7 +647,11 @@ public sealed partial class CoreMod
             var spot=iceHole.transform.position;
             var floorToEye=head.position-spot;
             var edge=Vector3.ProjectOnPlane(floorToEye,Vector3.up);
+#if !WINTERMUTE
             var activeLine=iceHole.m_ActiveTipup!=null;
+#else
+        const bool activeLine=false; // Legacy ice fishing is manual.
+#endif
             float lift=activeLine ? .46f : .29f;
             icePoint=spot+Vector3.up*Mathf.Min(lift,Mathf.Max(.12f,floorToEye.y*.55f));
             // Menu and gesture share the centre of the same hole.
@@ -623,11 +681,19 @@ public sealed partial class CoreMod
         if(caption)
             for(int i=0;i<iceProgress.SourceWidgets.Length;i++)
                 if(iceProgress.SourceWidgets[i]==caption){workCaption=iceProgress.Widgets[i].TryCast<UILabel>();break;}
+#if !WINTERMUTE
         var provider=isClock?null:timer?.m_activeAccelerator;
+#else
+        var provider=isClock?null:timer?.m_CancelCallback?.Target;
+#endif
         var panel=working is { } w && w.Owns ? w.Panel : provider?.TryCast<Panel_BreakDown>();
         string duration=null,energy=null;
         float minutes=0;
+#if !WINTERMUTE
         var labels=(panel?panel:InterfaceManager.GetPanel<Panel_BreakDown>())?.GetPanelInfo();
+#else
+        var labels=panel?panel:InterfaceManager.GetPanel<Panel_BreakDown>();
+#endif
         if(panel && panel.m_IsBreakingDown)
         {
             duration=labels?.m_DurationLabel?.text;
@@ -640,9 +706,17 @@ public sealed partial class CoreMod
             if(!clear || !clear.IsClearingIce() || !iceHole)return;
             if(iceBorrowed is { } ice && ice.View && ice.Owns(ice.Clock))minutes=ice.Minutes;
             else if(clear.m_ToolUsed?.m_IceFishingHoleClearItem is { } tool && tool)
+#if !WINTERMUTE
                 minutes=iceHole.NormalizedFrozen*tool.m_NumGameMinutesToClear*(clear.m_IsBuildingHole?clear.m_BuildHoleMultiplier:1f);
+#else
+            minutes=iceHole.GetNormalizedFrozen()*tool.m_NumGameMinutesToClear;
+#endif
         }
+#if !WINTERMUTE
         else if(provider?.TryCast<Panel_Crafting>()?.m_CraftingOperation is { } craft && craft.InProgress)
+#else
+        else if(provider?.TryCast<Panel_Crafting>() is { } craft && craft.m_CraftingInProgress)
+#endif
             minutes=craft.m_HoursToSpendCrafting*60f;
         else if(provider?.TryCast<Panel_Inventory_Examine>() is { } examine && examine.m_HarvestInProgress)
             duration=examine.m_HarvestTime_Label?.text;
@@ -751,6 +825,7 @@ public sealed partial class CoreMod
         if (!IsNativeSurvivalPlacement(pm))
         {
             _placementGhost = null;
+#if !WINTERMUTE
             if (pm?.GetControlMode() != PlayerControlMode.SafehouseCustomization) return;
             bool right = _activeWorldInteractionRight;
             var editingAim=EditingAim(right);
@@ -761,6 +836,7 @@ public sealed partial class CoreMod
             _rightControllerRay.SetPosition(1,editingHit?hit.point:editingAim.position+editingAim.forward*editingRange);
             _rightControllerRay.enabled = true;
             MarkBeam(_rightControllerRay, true, false);
+#endif
             return;
         }
         var aim=PlacementAim(pm);
@@ -778,8 +854,9 @@ public sealed partial class CoreMod
         var head=_xrWorldCamera.transform.position;
         // Only rotate the anchored progress display when the viewpoint moves.
         var toward=icePoint-head;
-        if(pendingTin!=null && !pendingTin.Research && pendingTin.Started && toward.sqrMagnitude>.04f)
-            iceRotation=Quaternion.LookRotation(toward,_xrWorldCamera.transform.up);
+        if(pendingTin is {Started:true,Research:false,OpeningFinished:false})
+            iceRotation=_xrWorldCamera.transform.rotation;
+
         else if(toward.sqrMagnitude>.04f && Vector3.ProjectOnPlane(toward,Vector3.up).sqrMagnitude>.001f)
             iceRotation=Quaternion.LookRotation(toward,Vector3.up);
         var middle=icePoint;
@@ -807,7 +884,7 @@ public sealed partial class CoreMod
         if(working?.View!=null && working.Owns)allow=true;
         if(!workRead)try{ReadWorkCost();}
         catch(Exception ex){workRead=true;LoggerInstance.Warning("Optional action values unavailable. "+ex.Message);}
-        float cancelY=PlaceWorkRows();
+        float cancelY=pendingTin is {Started:true,Research:false,OpeningFinished:false}?-.089f:PlaceWorkRows();
         if(allow && iceCancel==null){
             iceCancel=CreateP5HudText("TLDVR-Action-Cancel",420,56,32);
             if(iceCancel!=null){
@@ -823,8 +900,11 @@ public sealed partial class CoreMod
             iceCancel.Root.transform.SetPositionAndRotation(below,iceRotation);
             iceCancel.Root.transform.localScale=Vector3.one*scale;
         }
+#if !WINTERMUTE
         var hud=_p5SpatialNativeHud;
-        SetIceVignette(hud!=null?hud.m_AccelTimePopup?.m_Vignette:null);
+        // HarvestView restores its own vignette, including on loss of focus.
+        SetIceVignette(cutView==null && hud!=null?hud.m_AccelTimePopup?.m_Vignette:null);
+#endif
         if(_rightControllerRay!=null)_rightControllerRay.enabled=false;
         HideP5MouthMenuObject(_menuCursor,ref iceCursor,ref iceHadCursor);
         HideP5MouthMenuObject(_menuBackdrop,ref iceBack,ref iceHadBack);

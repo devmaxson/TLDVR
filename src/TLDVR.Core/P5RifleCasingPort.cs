@@ -9,17 +9,29 @@ public sealed partial class CoreMod
     private void InstallP5RifleCasingPort()
     {
         try{
+#if !WINTERMUTE
             _harmony.Patch(typeof(PlayerManager).GetMethod("InstantiateItemAtPlayersFeet",new[]{typeof(AssetReferenceGearItem),typeof(int)}),
+#else
+            _harmony.Patch(typeof(PlayerManager).GetMethod("InstantiateItemAtPlayersFeet",new[]{typeof(GameObject),typeof(int)}),
+#endif
                 prefix:new HarmonyMethod(typeof(CoreMod).GetMethod(nameof(P5RifleNativeCaseFactory),BindingFlags.Static|BindingFlags.NonPublic)),
                 postfix:new HarmonyMethod(typeof(CoreMod).GetMethod(nameof(P5RifleNativeCaseCreated),BindingFlags.Static|BindingFlags.NonPublic)));
         }catch(Exception e){P5ManualFault(e);}
     }
+#if !WINTERMUTE
     private static bool P5RifleNativeCaseFactory(PlayerManager __instance,AssetReferenceGearItem __0,ref GearItem __result)
+#else
+    private static bool P5RifleNativeCaseFactory(PlayerManager __instance,GameObject __0,ref GearItem __result)
+#endif
     {
         var gun=__instance?.m_ItemInHands?.m_GunItem;
         if(gun?.m_GunType!=GunType.Rifle||__0==null)return true;
+#if !WINTERMUTE
         var prefab=gun.m_CasingData?.PrefabReference;
         if(prefab==null||!string.Equals(prefab.AssetGUID,__0.AssetGUID,StringComparison.Ordinal))return true;
+#else
+        if(!gun.m_CasingPrefab || __0!=gun.m_CasingPrefab)return true;
+#endif
         // Installed aimed Fire inlines HandleShellDischarge. Its exported hook
         // is therefore insufficient. Guard the exact original case asset at
         // the real native factory; other Gear and non-VR/native reload remain
@@ -48,7 +60,9 @@ public sealed partial class CoreMod
             var rotation=Quaternion.LookRotation(barrel,s.Root.up);
             __result.EnablePhysics();__result.ToggleColliders(true);
             __result.transform.SetPositionAndRotation(port,rotation);
+#if !WINTERMUTE
             __result.InitializeInteraction();
+#endif
             var body=__result.GetComponent<Rigidbody>();
             if(body!=null){
                 body.position=port;body.rotation=rotation;body.isKinematic=false;body.useGravity=true;

@@ -1,7 +1,13 @@
 using System.Collections.Generic;
 using HarmonyLib;
 using Il2Cpp;
+#if WINTERMUTE
+using ItemLiquidVolume=System.Single;
+using WaterMeasure=TLDVR.Core.WintermuteLitres;
+#else
 using Il2CppTLD.IntBackedUnit;
+using WaterMeasure=Il2CppTLD.IntBackedUnit.ItemLiquidVolume;
+#endif
 using UnityEngine;
 namespace TLDVR.Core;
 public sealed partial class CoreMod
@@ -74,7 +80,11 @@ public sealed partial class CoreMod
     private void InstallLooseDoorTransfer()
     {
         try {
+#if !WINTERMUTE
             var load = AccessTools.DeclaredMethod(typeof(LoadScene), "PerformSceneLoad", System.Type.EmptyTypes);
+#else
+            var load=AccessTools.DeclaredMethod(typeof(LoadScene),"LoadLevelWhenFadeOutComplete",System.Type.EmptyTypes);
+#endif
             var before = AccessTools.DeclaredMethod(typeof(CoreMod), nameof(BeforeLooseDoorTransfer));
             _harmony.Patch(load, prefix: new HarmonyMethod(before));
         } catch (System.Exception e) { LoggerInstance.Warning("VR door carry unavailable: " + e.Message); }
@@ -88,11 +98,23 @@ public sealed partial class CoreMod
     {
         try {
             var world = AccessTools.DeclaredMethod(typeof(GearManager), "Serialize", System.Type.EmptyTypes);
+#if !WINTERMUTE
             var gear = AccessTools.DeclaredMethod(typeof(GearItem), "Serialize", new[] { typeof(bool) });
+#else
+            var gear=AccessTools.DeclaredMethod(typeof(GearItem),"Serialize",System.Type.EmptyTypes);
+#endif
             _harmony.Patch(world,
                 prefix: new HarmonyMethod(typeof(CoreMod), nameof(BeginWorldGearSave)),
                 finalizer: new HarmonyMethod(typeof(CoreMod), nameof(EndWorldGearSave)));
+#if !WINTERMUTE
             _harmony.Patch(gear, postfix: new HarmonyMethod(typeof(CoreMod), nameof(StoreHeldSavePhysics)));
+#else
+            _harmony.Patch(gear,
+                prefix:new HarmonyMethod(typeof(CoreMod),nameof(BeginLegacyLooseSave)),
+                finalizer:new HarmonyMethod(typeof(CoreMod),nameof(EndLegacyLooseSave)));
+            var physics=AccessTools.DeclaredMethod(typeof(GearItem),"SerializeRigidBody",System.Type.EmptyTypes);
+            _harmony.Patch(physics,postfix:new HarmonyMethod(typeof(CoreMod),nameof(StoreLegacyLooseBody)));
+#endif
         } catch (System.Exception e) { LoggerInstance.Warning("VR held-item save physics unavailable: " + e.Message); }
     }
 
@@ -116,10 +138,12 @@ public sealed partial class CoreMod
             if (!string.IsNullOrEmpty(__result.m_RigidBodySerialized)) return;
             // TLD does not recreate a VR-only clothing body on Continue. Save the
             // resting world pose with stock fields, including for a flat-game load.
+#if !WINTERMUTE
             if (__instance.m_ClothingItem != null && __instance.GearItemData?.AffectedByProjectilePhysics == false) {
                 PlaceHeldGarmentInSave(__instance, __result);
                 return;
             }
+#endif
             // A running hand owns a kinematic body. Only the saved world copy must
             // settle from rest when Continue constructs the gear without that hand.
             // Steam 2.60 GearItem.SerializeRigidBody uses this same native serializer.
@@ -192,10 +216,10 @@ public sealed partial class CoreMod
         if (inventory != null && liquid != null && liquid.IsWaterBottle()) {
             var quality = liquid.LiquidQuality;
             var volume = liquid.GetVolumeLitres();
-            var beforeWater = inventory.GetWaterSupply(quality)?.m_WaterSupply?.m_VolumeInLiters ?? ItemLiquidVolume.Zero;
+            var beforeWater = inventory.GetWaterSupply(quality)?.m_WaterSupply?.m_VolumeInLiters ?? WaterMeasure.Zero;
             if (!CommitHeldItemToInventory(hand, gear, anchor, doorTransfer: true)) return;
             var pool = inventory.GetWaterSupply(quality)?.m_WaterSupply;
-            if (_p5WaterFactoryHookReady && volume > ItemLiquidVolume.Zero && pool != null &&
+            if (_p5WaterFactoryHookReady && volume > WaterMeasure.Zero && pool != null &&
                 pool.m_VolumeInLiters - beforeWater == volume) {
                 ticket.WaterQuality = quality;
                 ticket.WaterVolume = volume;
@@ -286,7 +310,7 @@ public sealed partial class CoreMod
             pending = null;
             return;
         }
-        if (ticket.WaterVolume > ItemLiquidVolume.Zero) {
+        if (ticket.WaterVolume > WaterMeasure.Zero) {
             var supply = inventory.GetWaterSupply(ticket.WaterQuality)?.m_WaterSupply;
             if (supply == null) return;
             pending = null;
@@ -339,7 +363,9 @@ public sealed partial class CoreMod
 
     private void GrabLooseDoorItem(GearItem itemInWorld, PhysicalHandGrabState hand, Transform anchor, PlayerManager player)
     {
+#if !WINTERMUTE
         itemInWorld.InitializeInteraction();
+#endif
         itemInWorld.transform.position = anchor.position;
         BeginPhysicalGrab(hand, anchor, itemInWorld, suppressItemInfoPresentation: true);
         if (hand.HeldItem != itemInWorld && !itemInWorld.m_InPlayerInventory)

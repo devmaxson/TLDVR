@@ -120,6 +120,8 @@ public sealed partial class CoreMod
 
     private void SupportInput(bool holdA)
     {
+        if(inspectJournalFrames && _menuButton.PressedThisFrame && (_menuWasOpen || watchingJournal))
+            MarkJournalOutput();
         if(support==null)return;
         try
         {
@@ -252,6 +254,8 @@ public sealed partial class CoreMod
                 }
             }
             // Rendering to a target is a callback, not proof of changed pixels.
+            if(!supportWorldSeen && _p5WorldPostCount!=supportLastWorld)
+                SupportNote("boundary=first-world-callback");
             supportWorldSeen|=_p5WorldPostCount!=supportLastWorld;
             supportTargetSeen|=supportTexturePosts!=supportLastTarget;
             if(!supportWorldSeen || !focused || !supportWasFocused || _p5WorldPostCount!=supportLastWorld ||

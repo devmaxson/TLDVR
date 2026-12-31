@@ -173,6 +173,16 @@ public sealed partial class CoreMod
         // exact source vertex positions for the welded seam. Two inward rows
         // turn the cut into a short rounded wrist termination.
         roundedBare &= leatherRecess == 0f && submesh == skinPart;
+#if WINTERMUTE
+        // Measured native split in the Hangar. There is no matching
+        // Addressables prefab on this player. Keep its actual rim sample.
+        bool legacyBare = trialEnabled && !roundedBare && leatherPart < 0 && submesh==0
+            && ring.Length==24 && sourceUV.Length==oldCount
+            && ((oldCount==3785 && mesh.name.EndsWith("TLDVR-Baked-Will_Hands(Clone)",StringComparison.Ordinal))
+             || (oldCount==5885 && mesh.name.EndsWith("TLDVR-Baked-Astrid_Arms_NoRing(Clone)",StringComparison.Ordinal)))
+            && P5VisibleWornHandGarment()==null;
+        if(legacyBare)roundedBare=true;
+#endif
         float bareRadius = roundedBare ? ring.Select(i => (original[i] - centre).magnitude)
             .OrderBy(value => value).ElementAt(ring.Length / 2) : 0f;
         int rows = bareRadius > 0f ? 3 : 1;
@@ -213,11 +223,19 @@ public sealed partial class CoreMod
         if (uv.Length == oldCount)
         {
             var mapped = Constant(uv, leatherRecess > 0f ? leatherUV : trialEnabled ? interior : uv[uvIndex]);
+#if WINTERMUTE
+            if (trialEnabled && submesh == skinPart && !legacyBare)
+#else
             if (trialEnabled && submesh == skinPart)
+#endif
             {
                 var across = Vector3.ProjectOnPlane(original[ring[0]] - centre, normal).normalized;
                 var up = Vector3.Cross(normal, across);
+#if WINTERMUTE
+                bool astrid = TLDVR.Core.WintermutePlayer.CurrentVoice == Il2Cpp.VoicePersona.Female;
+#else
                 bool astrid = Il2Cpp.PlayerManager.m_VoicePersona == Il2Cpp.VoicePersona.Female;
+#endif
                 // Use the native atlas patch measured against the actual bare
                 // wrist rim. The former patch is brighter and cooler than that rim.
                 var patch = bareRadius > 0f

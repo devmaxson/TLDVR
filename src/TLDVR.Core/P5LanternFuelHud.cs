@@ -112,7 +112,11 @@ public sealed partial class CoreMod
                     d.Capacity=torch.m_BurnLifetimeMinutes;
                     d.Fuel=torch.IsBurnedOut()?0f:Mathf.Max(0f,d.Capacity-torch.m_ElapsedBurnMinutes);
                 } else {
+#if WINTERMUTE
+                    d.Fuel=lamp.m_CurrentFuelLiters;d.Capacity=lamp.m_MaxFuelLiters;
+#else
                     d.Fuel=lamp.m_CurrentFuelLiters.ToQuantity(1f);d.Capacity=lamp.m_MaxFuel.ToQuantity(1f);
+#endif
                 }
                     d.Fraction=d.Capacity>0?Mathf.Clamp01(d.Fuel/d.Capacity):0;
                     // Exact installed EquipItemPopup.SetFillDurationAmount

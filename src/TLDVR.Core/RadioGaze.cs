@@ -1,3 +1,4 @@
+#if !WINTERMUTE
 using Il2Cpp;
 using Il2CppTLD.Trader;
 using UnityEngine;
@@ -35,7 +36,7 @@ public sealed partial class CoreMod
                 if(live?.GetControlMode()==PlayerControlMode.InConversation)
                     live.SetControlMode(PlayerControlMode.Normal);
             }
-            if((AtVrRadio || MealInWorld || WorkingInWorld || PhysicalTorchLighting) && _p5LookStickReadable && _sessionFocused)
+            if(!RadioTakesTurnStick && (AtVrRadio || MealInWorld || WorkingInWorld || PhysicalTorchLighting) && _p5LookStickReadable && _sessionFocused)
                 StepVrLook(ReadP5FocusedStick(_rightControllerStick,.18f,_p5LookStickReadable,ref _p5LookArmedGeneration));
             return;
         }
@@ -64,8 +65,22 @@ public sealed partial class CoreMod
         public Vector3 Scale, Home;
         public Quaternion Local, Base;
         public Vector3 World;
-        public float Phase;
-        public bool Positioned;
+        public bool Positioned,Selectable,SwayReady;
+        public Vector3 FirstSway;
+        public Vector3 NativeSway()
+        {
+            // The same looping curve and clock used by TraderDialogueChoice.Update.
+            // No second oscillator, time advance, or feedback of our last pose.
+            if(!Choice || Choice.m_TotalSwayTime<=0 || Choice.m_Spline==null)return Vector3.zero;
+            var curve=Choice.m_Spline;
+            float t=curve.SelectCps(Choice.m_SwayTimer/Choice.m_TotalSwayTime,true);
+            var position=curve.CalcPoint(t);
+            if(!SwayReady){FirstSway=position;SwayReady=true;}
+            var difference=position-FirstSway;
+            var parent=Choice.transform.parent;
+            var delta=parent?parent.TransformVector(difference):difference;
+            return float.IsFinite(delta.sqrMagnitude)?Vector3.ClampMagnitude(delta,.045f):Vector3.zero;
+        }
         public MaterialPropertyBlock Saved = new(), Tint = new();
         public void Restore()
         {
@@ -89,6 +104,7 @@ public sealed partial class CoreMod
     private void ClearRadioChoices()
     {
         gazeChoice=null;gazeSeconds=0;gazeRadio=null;gazeConfirmArmed=false;
+        answerArmed=int.MinValue;answerDial=default;
         foreach(var option in radioOptions)option.Restore();
         radioOptions.Clear();
     }
@@ -111,8 +127,7 @@ public sealed partial class CoreMod
             if(face==null || !face.gameObject.activeInHierarchy)continue;
             var eye=_xrWorldCamera.transform;
             // Move around a fixed station slot. Hit testing uses this same rendered pose.
-            float t=Time.unscaledTime*1.72f+option.Phase;
-            var point=option.World+Vector3.up*(.008f*Mathf.Sin(t))+gazeRadio.transform.right*(.004f*Mathf.Cos(t*.83f));
+            var point=option.World+option.NativeSway();
             if(!option.Positioned){
                 option.Local=face.localRotation;
                 option.Home=face.localPosition;
@@ -169,14 +184,14 @@ public sealed partial class CoreMod
             var away=Vector3.ProjectOnPlane(eye.position-from,Vector3.up).normalized;
             var across=Vector3.Cross(Vector3.up,away);
             var point=from+new Vector3(offset.x*.52f,offset.y*.52f+.115f,offset.z*.52f)
-                +away*.062f+across*.115f; // Leave the entire right label clear of the aerial at the desk.
-                var option=new RadioOption{Choice=ch,Quad=r,Face=face,Scale=face.localScale,World=point,Phase=i*2.09f};
+                +away*(handTrial?.109f:.062f)+across*.115f; // Leave the entire right label clear of the aerial at the desk.
+                var option=new RadioOption{Choice=ch,Quad=r,Face=face,Scale=face.localScale,World=point};
                 r.GetPropertyBlock(option.Saved);r.GetPropertyBlock(option.Tint);
                 radioOptions.Add(option);
             }
             // Move the entire group so the lowest line clears the caption even
             // while enlarged, without collapsing a three-choice conversation.
-            float floor=radio.transform.position.y+.382f;
+            float floor=radio.transform.position.y+(handTrial?.452f:.382f);
             float lowest=radioOptions.Min(o=>o.World.y);
             foreach(var o in radioOptions)o.World+=Vector3.up*(floor-lowest);
             PositionRadioOptions();
@@ -185,13 +200,14 @@ public sealed partial class CoreMod
         gazeFrame=Time.frameCount;
         var forward=eye.forward;
         if(gazeMustLeave && Vector3.Angle(previousSelectionRay,forward)>3f)gazeMustLeave=false;
-        bool holding=handset?.Station==radio && handset?.Hand!=null && 
-            (handset.Hand.Right?_rightGripButton:_leftGripButton).Held;
+        SampleMotionControllerInput();
+        bool holding=UsingMicrophone(radio);
         bool ready=holding && _sessionFocused && !gazeMustLeave && Time.unscaledTime>=gazeReady &&
             Time.timeScale>0f && !IsGameObjectActive(_menuQuad) && !vrOpen && _calibrationHand==null;
         RadioOption best=null;
         float nearest=180;
         if(ready)foreach(var op in radioOptions){
+            op.Selectable=false;
             if(op.Quad==null || !op.Quad.enabled || !op.Face.gameObject.activeInHierarchy ||
                 !op.Choice.gameObject.activeInHierarchy || op.Choice.m_UILabel==null ||
                 string.IsNullOrWhiteSpace(op.Choice.m_UILabel.text))continue;
@@ -199,6 +215,7 @@ public sealed partial class CoreMod
             if(toChoice.sqrMagnitude<.04f || toChoice.sqrMagnitude>16f ||
                 op.Choice.m_QuadRenderTextureGrabber?.m_RenderTexture==null ||
                 (op.Face.position-radio.transform.position).sqrMagnitude>1.44f)continue;
+            op.Selectable=true;
             // Test the whole rendered line, including either end of long translations.
             var ray=new Ray(eye.position,forward);
             float angle=Vector3.Angle(forward,toChoice);
@@ -213,8 +230,10 @@ public sealed partial class CoreMod
             float score=angle+.15f*Vector3.Angle(forward,toChoice)-(op==gazeChoice?.9f:0f);
             if(angle<(op==gazeChoice?7.0f:5.8f) && score<nearest){nearest=score;best=op;}
         }
+        bool priorStick=answerDial.Active;
+        bool directional=ChooseRadioDirection(ready,eye,ref best,ref nearest);
         var dt=Time.unscaledDeltaTime;
-        if(best!=gazeChoice || dt>.18f){
+        if(best!=gazeChoice || dt>.18f || directional || priorStick){
             if(gazeChoice!=null && gazeSeconds>0f)lastGazeAbort=gazeSeconds;
             gazeSeconds=0;
         }
@@ -222,13 +241,12 @@ public sealed partial class CoreMod
         gazeChoice=best;
         // Confirm only a fresh right A in this dialogue. A held across a
         // change of list, a focus loss or a press with no target cannot carry.
-        SampleMotionControllerInput();
         bool canConfirm=ready && _rightControllerTracked && vrLastAction!=Time.frameCount && dt<=.18f;
         bool pressed=canConfirm && gazeConfirmArmed && _rightPrimaryButton.PressedThisFrame;
         gazeConfirmArmed=canConfirm && !_rightPrimaryButton.Held;
         float progress=Mathf.Clamp01(gazeSeconds/RadioDwellSeconds);
         // Gentle start. Grow, tint and fade the siblings on the same curve.
-        float t=progress*(.35f+.65f*progress);
+        float t=directional?.82f:progress*(.35f+.65f*progress);
         foreach(var op in radioOptions){
             if(op.Quad==null || op.Choice==null)continue;
             bool on=op==best;
@@ -243,17 +261,28 @@ public sealed partial class CoreMod
                 float gray=.28f*normal.grayscale;
                 color=Color.Lerp(normal,new Color(gray,gray,gray,normal.a*.42f),t);
             }
+            if(handTrial){
+                // During stick navigation both lines must remain legible for
+                // as long as the user takes to read. Selection uses size and
+                // warm ink instead of fading the other labels into the dark.
+                normal=Color.Lerp(normal,Color.white,.66f);
+                normal.a=1f;
+                var selected=special?new Color(1f,.88f,.58f,1):new Color(1f,.90f,.67f,1);
+                var other=Color.Lerp(normal,new Color(.83f,.87f,.88f,1),t);
+                color=on?Color.Lerp(normal,selected,t):other;
+            }
             op.Tint.SetColor(TraderDialogueChoice.s_TintColorPropertyID,color);
             op.Quad.SetPropertyBlock(op.Tint);
-            op.Face.localScale=op.Scale*(.73f+(on?.15f*t:0f));
+            op.Face.localScale=op.Scale*((handTrial?.80f:.73f)+(on?.15f*t:0f));
         }
         if(best!=null && (pressed || progress>=1f) && radio.m_CurrentState==mode && best.Choice.IsHovered){
             previousSelectionRay=forward;gazeMustLeave=true;gazeReady=Time.unscaledTime+.75f;gazeConfirmArmed=false;
             var choice=best.Choice;
-            LoggerInstance.Msg($"VR radio gaze selected {choice.name} at {nearest:F1} degrees after {gazeSeconds:F3}s via {(pressed?"A":"dwell")}");
+            LoggerInstance.Msg($"VR radio gaze selected {choice.name} at {nearest:F1} degrees after {gazeSeconds:F3}s via {(directional?"stick+A":pressed?"A":"dwell")}");
             gazeSeconds=0;gazeChoice=null;
             radio.SelectDialogueChoice(choice);
         }
         return true;
     }
 }
+#endif

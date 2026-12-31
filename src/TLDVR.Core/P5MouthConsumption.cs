@@ -1,5 +1,11 @@
 using Il2Cpp;
+#if WINTERMUTE
+using ItemLiquidVolume=System.Single;
+using WaterMeasure=TLDVR.Core.WintermuteLitres;
+#else
 using Il2CppTLD.IntBackedUnit;
+using WaterMeasure=Il2CppTLD.IntBackedUnit.ItemLiquidVolume;
+#endif
 using UnityEngine;
 
 namespace TLDVR.Core;
@@ -9,10 +15,10 @@ public sealed partial class CoreMod
     // Anatomical interaction origin, measured in metres from the actual XR
     // eye midpoint. Breath is a near-plane/viewport presentation emitter and
     // deliberately is not reused as a gameplay contact point.
-    private static readonly Vector3 P5MouthEyeOffset = new(0f, -0.075f, 0.055f);
-    private const float P5MouthContactRadius = 0.065f;
-    private const float P5MouthGestureRadius = 0.08f;
-    private const float P5MouthGestureExitRadius = 0.115f;
+    private static readonly Vector3 P5MouthEyeOffset = new(0f, -0.07f, 0.08f);
+    private const float P5MouthGestureRadius = 0.06f;
+    private const float P5MouthRearmRadius = 0.115f;
+    private const float P5MouthGestureExitRadius = 0.24f;
     private sealed class P5MouthEntry
     {
         public int GearId;
@@ -48,13 +54,17 @@ public sealed partial class CoreMod
         mouthWaterPot=null;mouthWaterPool=null;
         if(!pot || !supply)return;
         var consumed=P5TransferredWater(supply.m_VolumeInLiters,mouthWaterPoolStart,mouthWaterCredit);
-        var remaining=ItemLiquidVolume.Min(mouthWaterCredit-consumed,supply.m_VolumeInLiters);
+        var remaining=WaterMeasure.Min(mouthWaterCredit-consumed,supply.m_VolumeInLiters);
         supply.m_VolumeInLiters-=remaining;
         pot.m_LitersWaterBeingBoiled+=remaining;
-        if(pot.m_LitersWaterBeingBoiled>ItemLiquidVolume.Zero && pot.GetCookingState()!=CookingPotItem.CookingState.Ready)
+        if(pot.m_LitersWaterBeingBoiled>WaterMeasure.Zero && pot.GetCookingState()!=CookingPotItem.CookingState.Ready)
             pot.SetCookingState(CookingPotItem.CookingState.Ready);
         pot.SetUpGrubMesh();pot.UpdateVisuals();
+#if WINTERMUTE
+        LoggerInstance.Msg($"VR pot drink settled consumed={consumed:F3}L returned={remaining:F3}L");
+#else
         LoggerInstance.Msg($"VR pot drink settled consumed={consumed.ToQuantity(1f):F3}L returned={remaining.ToQuantity(1f):F3}L");
+#endif
     }
 
     // 2.61 applies regular food continuously, even before the exit callback.
@@ -67,7 +77,7 @@ public sealed partial class CoreMod
             var thirst=GameManager.GetThirstComponent();
             var supply=player.m_WaterSourceToDrinkFrom;
             var amount=player.m_WaterToDrinkLiters;
-            if(!thirst || !supply || amount<=ItemLiquidVolume.Zero ||
+            if(!thirst || !supply || amount<=WaterMeasure.Zero ||
                !thirst.m_LitersLeftToDrink.Equals(amount) || !thirst.m_LitersToDrinkOverTime.Equals(amount))return;
             drinkStart=supply.m_VolumeInLiters;
             drinkLimit=amount;
@@ -97,8 +107,12 @@ public sealed partial class CoreMod
         // or requested volume. A zero native debit gives zero hydration.
         var debit=P5TransferredWater(supply.m_VolumeInLiters,drinkStart,drinkLimit);
         var thirst=GameManager.GetThirstComponent();
-        if(thirst && debit>ItemLiquidVolume.Zero)
+        if(thirst && debit>WaterMeasure.Zero)
+#if WINTERMUTE
+            thirst.AddThirst(-debit*thirst.m_ThirstQuenchedPerLiter);
+#else
             thirst.AddThirst(-debit.ToQuantity(1f)*thirst.m_ThirstQuenchedPerLiter);
+#endif
         SettleMouthPotWater();
     }
     private bool _p5MouthCancelSent;
@@ -150,7 +164,7 @@ public sealed partial class CoreMod
         var pot=gear.m_CookingPotItem;
         if(pot){
             if(pot.IsDummyPot() || pot.m_IsBeingInspected || pot.GetCookingState()!=CookingPotItem.CookingState.Ready)return false;
-            water=pot.m_LitersWaterBeingBoiled>ItemLiquidVolume.Zero;
+            water=pot.m_LitersWaterBeingBoiled>WaterMeasure.Zero;
             drink=true;
             return water || pot.m_GearItemBeingCooked;
         }
@@ -158,15 +172,23 @@ public sealed partial class CoreMod
         var liquid = gear.m_LiquidItem;
         if (liquid != null)
         {
+#if WINTERMUTE
+            if (!liquid.IsWaterBottle() || liquid.GetVolumeLitres() <= WaterMeasure.Zero) return false;
+#else
             if (!liquid.IsWaterBottle() || liquid.LiquidType == null || !liquid.LiquidType.IsDrinkable
-                || liquid.GetVolumeLitres() <= ItemLiquidVolume.Zero) return false;
+                || liquid.GetVolumeLitres() <= WaterMeasure.Zero) return false;
+#endif
             water = drink = true;
             return true;
         }
         if (supply != null)
         {
+#if WINTERMUTE
+            if (supply.m_VolumeInLiters <= WaterMeasure.Zero) return false;
+#else
             if (supply.m_LiquidType == null || !supply.m_LiquidType.IsDrinkable
-                || supply.m_VolumeInLiters <= ItemLiquidVolume.Zero) return false;
+                || supply.m_VolumeInLiters <= WaterMeasure.Zero) return false;
+#endif
             water = drink = true;
             return true;
         }
@@ -195,6 +217,11 @@ public sealed partial class CoreMod
             // These native world vessels are authored upright on local +Y.
             // Contact is the opening/top surface, not the centre of the vessel.
             local.y = bounds.max.y;
+        }
+        else if (gear.m_FoodItem && TryGetP5MouthPosition(out var mouth))
+        {
+            // Use the nearest part of the food. Drinks still require the rim.
+            local = bounds.ClosestPoint(gear.transform.InverseTransformPoint(mouth));
         }
         point = gear.transform.TransformPoint(local);
         return float.IsFinite(point.x) && float.IsFinite(point.y) && float.IsFinite(point.z);
@@ -253,15 +280,15 @@ public sealed partial class CoreMod
                     pot.GetCookingState()!=CookingPotItem.CookingState.Ready)return false;
                 var volume=pot.m_LitersWaterBeingBoiled;
                 if(water){
-                    var amount=ItemLiquidVolume.Min(volume,player.CalculateWaterVolumeToDrink(volume));
-                    if(amount<=ItemLiquidVolume.Zero)return true;
-                    var before=inv.GetPotableWaterSupply()?.m_WaterSupply?.m_VolumeInLiters??ItemLiquidVolume.Zero;
+                    var amount=WaterMeasure.Min(volume,player.CalculateWaterVolumeToDrink(volume));
+                    if(amount<=WaterMeasure.Zero)return true;
+                    var before=inv.GetPotableWaterSupply()?.m_WaterSupply?.m_VolumeInLiters??WaterMeasure.Zero;
                     inv.AddToPotableWaterSupply(amount);
                     nativeGear=inv.GetPotableWaterSupply();
                     if(!nativeGear || !nativeGear.m_WaterSupply)return true;
                     var supply=nativeGear.m_WaterSupply;
                     var credit=P5TransferredWater(before,supply.m_VolumeInLiters,amount);
-                    if(credit<=ItemLiquidVolume.Zero)return true;
+                    if(credit<=WaterMeasure.Zero)return true;
                     // Borrow only the native drinkable amount. Settle the
                     // unconsumed portion back into this same vessel on exit.
                     mouthWaterPot=pot;mouthWaterPool=supply;
@@ -281,11 +308,19 @@ public sealed partial class CoreMod
                 // injury exists. Preserve its contextual selection, and reject a
                 // physically held dose before pickup when no real treatment fits.
                 var injuries=new Il2CppSystem.Collections.Generic.List<Affliction>();
+#if WINTERMUTE
+                Panel_Affliction.GetAfflictions(gear.m_FirstAidItem,ref injuries);
+#else
                 Panel_Affliction.GetAfflictions(gear.m_FirstAidItem,injuries);
+#endif
                 var treatable=false;
                 for(var i=0;i<injuries.Count;i++)
                     if(Panel_Affliction.CanBeTreatedWith(gear.m_FirstAidItem,injuries[i])){treatable=true;break;}
+#if WINTERMUTE
+                if(!treatable){
+#else
                 if(!player.CanUseFirstAidItem(gear)||!treatable){
+#endif
                     LoggerInstance.Msg($"P5-MOUTH medical-rejected frame={Time.frameCount} gear={_p5MouthGearId} nativeTreatable={treatable}");
                     return true;
                 }
@@ -326,13 +361,13 @@ public sealed partial class CoreMod
                 // (native run18: no thirst, but its entire500ml changed owner).
                 // Ask the unchanged native dispatcher for its original refusal
                 // message/audio using the existing real pooled supply only.
-                if(player.CalculateWaterVolumeToDrink(volume)<=ItemLiquidVolume.Zero){
+                if(player.CalculateWaterVolumeToDrink(volume)<=WaterMeasure.Zero){
                     var supply=WaterOwner();
                     if(supply!=null)player.UseInventoryItem(supply,volume,false);
                     LoggerInstance.Msg($"P5-MOUTH native-water-ineligible gear={_p5MouthGearId} physicalSourcePreserved=True");
                     return true;
                 }
-                var before = WaterOwner()?.m_WaterSupply?.m_VolumeInLiters ?? ItemLiquidVolume.Zero;
+                var before = WaterOwner()?.m_WaterSupply?.m_VolumeInLiters ?? WaterMeasure.Zero;
                 if (!PrepareP5MouthWaterVisual(hand,gear)) return false;
                 if (!PickUpP5MouthSource(player, hand, gear)) return true;
                 nativeGear = WaterOwner();
@@ -340,7 +375,7 @@ public sealed partial class CoreMod
                 if (supplyAfterPickup == null) { ClearP5MouthWaterVisual(); return true; }
                 var after = supplyAfterPickup.m_VolumeInLiters;
                 var credit = P5TransferredWater(before, after, volume);
-                if (credit <= ItemLiquidVolume.Zero) { ClearP5MouthWaterVisual(); return true; }
+                if (credit <= WaterMeasure.Zero) { ClearP5MouthWaterVisual(); return true; }
                 _p5MouthBottleVolume = credit;
                 _p5MouthPooledWater = supplyAfterPickup;
                 _p5MouthPoolAtStart = after;
@@ -368,6 +403,7 @@ public sealed partial class CoreMod
                 _p5MouthMedical=medical;
                 _p5MouthCancelRequested = false;
                 _p5MouthCancelSent = false;
+                PrepareMealDissolve(gear);
                 try { HoldMouthServing(player); } catch(Exception e) { P5MouthFault(e); }
                 // Consumed Gear must not retain its former pickup-session UI.
                 if(_physicalItemInfoGearId==_p5MouthGearId)HidePhysicalItemInfo();
@@ -404,7 +440,7 @@ public sealed partial class CoreMod
     }
 
     private static GearItem FindP5MouthDose(Inventory inventory, GearItem source, string name,
-        Dictionary<int, int> previousUnits)
+        Dictionary<int, int> previousUnits, bool dressing=false)
     {
         GearItem merged = null;
         bool ambiguous = false;
@@ -412,7 +448,7 @@ public sealed partial class CoreMod
         {
             var item = entry.m_GearItem;
             if (item == null || item.m_FirstAidItem == null || SafeGearName(item, null) != name
-                || !IsP5MouthConsumable(item, out _, out _)) continue;
+                || (dressing ? !item.m_FirstAidItem.m_AppliesBandage : !IsP5MouthConsumable(item, out _, out _))) continue;
             var units = item.m_StackableItem?.m_Units ?? 1;
             if (item == source) return item;
             previousUnits.TryGetValue(SafeInstanceId(item), out var before);
@@ -444,7 +480,7 @@ public sealed partial class CoreMod
             || !TryGetP5ConsumptionPoint(hand,gear,drink,out var point))
         {entry.Inside=false;return false;}
         var distance=(point-mouth).sqrMagnitude;
-        if(distance>P5MouthGestureExitRadius*P5MouthGestureExitRadius)
+        if(distance>P5MouthRearmRadius*P5MouthRearmRadius)
         {entry.Inside=false;entry.Latched=false;return false;}
         if(distance>P5MouthGestureRadius*P5MouthGestureRadius)
         {
@@ -536,9 +572,13 @@ public sealed partial class CoreMod
             var grip = hand.Right ? _rightGripButton : _leftGripButton;
             var own = OwnsP5MouthProgress(hand);
             var nativeActive=IsP5NativeMouthActionActive();
+            if(nativeActive && mealSource && hand.HeldItem==_p5MouthGear){
+                try { CacheMealPose(); } catch { ClearMealDissolve(); }
+            }
             var controller=hand.Right?_rightControllerAnchor:_leftControllerAnchor;
             bool outsideMouth=controller==null||!TryGetP5MouthPosition(out var mouth)
-                ||(controller.TransformPoint(_p5MouthControllerContactLocal)-mouth).sqrMagnitude>P5MouthGestureExitRadius*P5MouthGestureExitRadius;
+                ||(controller.TransformPoint(_p5MouthControllerContactLocal)-mouth).sqrMagnitude>
+                    (_p5MouthMedical ? P5MouthRearmRadius*P5MouthRearmRadius : P5MouthGestureExitRadius*P5MouthGestureExitRadius);
             if (nativeActive)
             {
                 if (!_sessionStarted || !_sessionFocused || !tracked || !own || !grip.Held || outsideMouth
@@ -569,6 +609,7 @@ public sealed partial class CoreMod
             if(OwnsP5MouthProgress(hand))return;
             // SafeGearName returns diagnostic text even for a retired Unity wrapper.
             var destroyed = !TryGetLiveGearItem(_p5MouthGear,out _);
+            FinishMealDissolve(destroyed && !_p5MouthCancelRequested && !_p5MouthWater && !_p5MouthMedical);
             if (_p5MouthCancelRequested && !grip.Held && !destroyed
                 && hand.HeldItem == _p5MouthGear && _p5MouthProgress?.IsEnabled() != true)
             {
@@ -589,6 +630,7 @@ public sealed partial class CoreMod
         {
             P5MouthFault(e);
             try { FinishMouthServing(); } catch { }
+            ClearMealDissolve();
             ClearP5MouthWaterVisual();
             _p5MouthHand = null; _p5MouthGear = null; mouthVessel=null; _p5MouthProgress = null; _p5MouthHandler=IntPtr.Zero;
         }

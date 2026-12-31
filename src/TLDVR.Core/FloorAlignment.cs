@@ -87,7 +87,7 @@ public sealed partial class CoreMod
                 if (root && root.GetInstanceID()==trialCrouchPlayer && trialCrouchSpace==_p5AppSpaceGeneration) {
                     RefreshTrialSupportFloor(root);
                     // Preserve native crouch interpolation and relative tracked motion.
-                    float reference=vrPrefs.Seated?1.64f:_trackingOriginPosition.y;
+                    float reference=vrPrefs.Seated?1.64f:StandingWorldEye;
                     _trialAppliedFloorBias=reference-trialStandingBase+trialGroundBias;
                     _trialFloorFrame=Time.frameCount;
                     at.y+=_trialAppliedFloorBias;
@@ -100,7 +100,7 @@ public sealed partial class CoreMod
             RefreshTrialSupportFloor(player);
             if (trialGroundMeasured)
                 _trialFloorSupportDrift = Mathf.Clamp(trialGroundBias - _trialFloorSupportAtCalibration, -.16f, .16f);
-            _trialAppliedFloorBias = ReviewGeometry.FloorBiasAtNeutral(_trialFloorBias,_trialFloorNeutral,_trackingOriginPosition.y)
+            _trialAppliedFloorBias = ReviewGeometry.FloorBiasAtNeutral(_trialFloorBias,_trialFloorNeutral,StandingWorldEye)
                 + _trialFloorSupportDrift;
             _trialFloorFrame = Time.frameCount;
         }

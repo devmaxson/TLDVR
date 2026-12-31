@@ -282,6 +282,9 @@ public sealed partial class CoreMod
             }
             if(HoldsSeatedStone(EncounterHand(visual.Right)))FitStoneFingers(visual,skin,stoneBlend);
             if(!authored && WaterCanBinding(visual) is {} can)FitWaterCan(visual,skin,can);
+#if !WINTERMUTE
+            else if(!authored && AnimalBinding(visual) is {} fit)FitWaterCan(visual,skin,fit);
+#endif
             UpdateP5NativePalmarContact(visual,skin,authored&&!skin.AuthoredWeaponRelative);
             var inverse=skin.Renderer.transform.worldToLocalMatrix;
             for(int b=0;b<skin.Palette.Length;b++)skin.Skin[b]=inverse*skin.Palette[b].localToWorldMatrix*skin.Bind[b];

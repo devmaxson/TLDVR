@@ -1,6 +1,12 @@
 using HarmonyLib;
 using Il2Cpp;
+#if WINTERMUTE
+using ItemLiquidVolume=System.Single;
+using WaterMeasure=TLDVR.Core.WintermuteLitres;
+#else
 using Il2CppTLD.IntBackedUnit;
+using WaterMeasure=Il2CppTLD.IntBackedUnit.ItemLiquidVolume;
+#endif
 using System.Reflection;
 using UnityEngine;
 
@@ -15,7 +21,21 @@ public sealed partial class CoreMod
     private void InstallP5MouthWaterReturn()
     {
         try{
-            //2.60 DropWater(B71550) calls its own InstantiateWaterBottle
+    #if STORY
+        // Both Story panels call GearItem.InstantiateWater then Drop. Neither
+        // has Survival's panel-local factory that returns a GearItem.
+#if WINTERMUTE
+        var qualityType=typeof(LiquidQuality);
+#else
+        var qualityType=typeof(Il2CppTLD.Gear.LiquidType);
+#endif
+        var method=typeof(GearItem).GetMethod("InstantiateWater",
+            BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic,
+            null,new[]{typeof(GameObject),typeof(ItemLiquidVolume),qualityType},null);
+        if(method==null || method.ReturnType!=typeof(GameObject))
+            throw new MissingMethodException("GearItem.InstantiateWater");
+#else
+        //2.60 DropWater(B71550) calls its own InstantiateWaterBottle
             // (B71160), returning the actual Gear before native Drop. The old
             // GearItem.InstantiateWater observer does not see that route.
             var method=typeof(Panel_PickWater).GetMethod("InstantiateWaterBottle",
@@ -23,11 +43,22 @@ public sealed partial class CoreMod
                 null,new[]{typeof(ItemLiquidVolume),typeof(Il2CppTLD.Gear.LiquidType)},null);
             if(method==null||method.ReturnType!=typeof(GearItem))
                 throw new MissingMethodException("Panel_PickWater.InstantiateWaterBottle(ItemLiquidVolume,LiquidType)");
-            _harmony.Patch(method,
+    #endif
+        _harmony.Patch(method,
                 postfix:new HarmonyMethod(typeof(CoreMod).GetMethod(nameof(P5ObserveNativeReturnedWater),BindingFlags.Static|BindingFlags.NonPublic)));
             _p5WaterFactoryHookReady=true;
         }catch(Exception e){P5MouthFault(e);}
     }
+#if STORY
+    private static void P5ObserveNativeReturnedWater(GameObject __result)
+    {
+        var c=Instance;
+        if(c?._p5CapturingReturnedWater!=true || !c._p5WaterReturnPicker || !__result)return;
+        var gear=__result.GetComponent<GearItem>();
+        if(gear && gear.m_LiquidItem && gear.m_LiquidItem.IsWaterBottle())
+            c._p5ReturnedWater=gear;
+    }
+#else
     private static void P5ObserveNativeReturnedWater(Panel_PickWater __instance,GearItem __result)
     {
         var c=Instance;
@@ -36,10 +67,11 @@ public sealed partial class CoreMod
             c._p5ReturnedWater=__result;
         }
     }
+#endif
     private static ItemLiquidVolume P5TransferredWater(ItemLiquidVolume before, ItemLiquidVolume after,
         ItemLiquidVolume limit)
     {
-        return after <= before ? ItemLiquidVolume.Zero : ItemLiquidVolume.Min(after - before, limit);
+        return after <= before ? WaterMeasure.Zero : WaterMeasure.Min(after - before, limit);
     }
 
     // TLD owns both pool accounting and creation of the returned world GearItem.
@@ -52,7 +84,24 @@ public sealed partial class CoreMod
         _p5WaterReturnPicker = picker;
         _p5CapturingReturnedWater = true;
         try {
+#if WINTERMUTE
+            // Legacy DropWater() reads the live panel fields. Never borrow a
+            // visible panel. Do not silently detach another water transaction.
+            if(picker.IsEnabled() || !supply || !(volume>0f && volume<=supply.m_VolumeInLiters && volume<=1f))
+                throw new InvalidOperationException("Cannot withdraw one legacy bottle");
+            var previousSupply=picker.m_WaterSupply;
+            var previousLitres=picker.m_numLiters;
+            try {
+                picker.m_WaterSupply=supply;
+                picker.m_numLiters=volume;
+                picker.DropWater();
+            } finally {
+                picker.m_numLiters=previousLitres;
+                picker.m_WaterSupply=previousSupply;
+            }
+#else
             picker.DropWater(supply, volume, null);
+#endif
             if (_p5ReturnedWater == null || _p5ReturnedWater.m_InPlayerInventory)
                 throw new InvalidOperationException("Native withdrawal did not produce a world bottle");
             return _p5ReturnedWater;
@@ -72,14 +121,16 @@ public sealed partial class CoreMod
         // portion of the original physical bottle from the actual pooled owner.
         var consumed=P5TransferredWater(supply.m_VolumeInLiters, _p5MouthPoolAtStart, _p5MouthBottleVolume);
         var remaining=_p5MouthBottleVolume-consumed;
-        if(remaining<=ItemLiquidVolume.Zero)return;
+        if(remaining<=WaterMeasure.Zero)return;
         if(remaining>supply.m_VolumeInLiters)throw new InvalidOperationException("Remaining native bottle exceeds its real water owner");
         var bottle = WithdrawP5WaterBottle(supply, remaining);
         var anchor=hand?.Right==true?_rightControllerAnchor:_leftControllerAnchor;
         var pose=_p5MouthVisual?.NativeWeaponTransform;
-        bool returnGrip=pose && anchor && _p5MouthHand==hand && _p5MouthCancelRequested && consumed<=ItemLiquidVolume.Zero;
+        bool returnGrip=pose && anchor && _p5MouthHand==hand && _p5MouthCancelRequested && consumed<=WaterMeasure.Zero;
         if(pose!=null)bottle.transform.SetPositionAndRotation(pose.position,pose.rotation);
+#if !WINTERMUTE
         bottle.InitializeInteraction();
+#endif
         ClearP5MouthWaterVisual();
         if(hand!=null&&anchor!=null&&!HandOwnsItem(hand)
             &&(hand.Right?_rightControllerTracked:_leftControllerTracked)
@@ -128,6 +179,10 @@ public sealed partial class CoreMod
                 entry.GearId=SafeInstanceId(bottle);entry.Latched=true;
             }
         }
+#if WINTERMUTE
+        LoggerInstance.Msg($"P5-MOUTH native-water-return gear={SafeInstanceId(bottle)} remaining={remaining:F6} consumed={consumed:F6} physicallyHeld={hand?.HeldItem==bottle} quantityWrites=False");
+#else
         LoggerInstance.Msg($"P5-MOUTH native-water-return gear={SafeInstanceId(bottle)} remaining={remaining.ToQuantity(1f):F6} consumed={consumed.ToQuantity(1f):F6} physicallyHeld={hand?.HeldItem==bottle} quantityWrites=False");
+#endif
     }
 }

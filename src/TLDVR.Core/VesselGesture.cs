@@ -32,7 +32,10 @@ internal struct SnowStroke
         }
         // A completely submerged, upward facing opening also fills on lifting.
         // Measure the highest point of the rim against the local snow plane.
-        if(snow && up>=.55f && upperLip<=-.009f && clearance>=-.32f){
+        // On a slope the low lip and opening centre see different terrain
+        // samples. Require full coverage and real penetration of the low
+        // edge, without asking for another centimetre past the high edge.
+        if(snow && up>=.55f && upperLip<=-.001f && clearance is >=-.32f and <=-.009f){
             touching=false;
             if(!immersed){immersed=true;deepSince=now;}
             else if(now-deepSince>=.04f){

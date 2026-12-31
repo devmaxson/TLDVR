@@ -142,9 +142,13 @@ public sealed partial class CoreMod
                 && collider.enabled && !collider.isTrigger && collider.attachedRigidbody == null);
     }
 
+#if !WINTERMUTE
     private static bool IsPackedStockTravois(GearItem gear) => gear.name == "GEAR_Travois"
         && gear.GetComponent<Il2CppTLD.Gear.TravoisItem>() != null
         && gear.GetComponentsInChildren<MeshFilter>(false).Any(filter => filter?.sharedMesh?.name == "OBJ_TravoisDeconstructed");
+#else
+    private static bool IsPackedStockTravois(GearItem gear) => false;
+#endif
 
     private static bool BindStockCarryGrip(PhysicalHandGrabState hand, GearItem gear, MotionHandVisual visual,
         string model, StockCarry source)

@@ -287,6 +287,7 @@ public sealed partial class CoreMod
     // Separate body and claw draws can show different animation samples in
     // stereo. Reuse the contact presentation at zero offset while approaching.
     // Use only the native AI registry, never search the scene for renderers.
+#if !WINTERMUTE
     private BaseAi NearbyCougar()
     {
         if(_cougarApproachFault || !_sessionFocused || !_xrWorldCamera)return null;
@@ -305,6 +306,7 @@ public sealed partial class CoreMod
         }
         return null;
     }
+#endif
 
     private void GroundAnimalSurface()
     {
@@ -316,7 +318,11 @@ public sealed partial class CoreMod
             var a=_fallOwner?.m_PartnerBaseAi;
             // The partner can enter its close animation before the smoothed
             // VR lens has descended. Keep this early clearance visual only.
+#if !WINTERMUTE
             bool bear=a!=null && a.Bear!=null;
+#else
+            bool bear=a!=null && a.m_AiBear!=null;
+#endif
             float lift=bear && _xrWorldCamera!=null ?
                 _xrWorldCamera.transform.position.y-a.transform.position.y : 0f;
             float space=bear ? .59f*Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.96f,1.53f,lift)):0f;
@@ -325,12 +331,17 @@ public sealed partial class CoreMod
             if(!exiting && (a==null || a.m_CurrentMode!=AiMode.Struggle ||
                 (!_encounterAttached && space<.01f && !_fallWolf && !_fallMoose && !_fallFeline)))
             {
+#if !WINTERMUTE
                 independent=true;
                 a=NearbyCougar();
                 if(!a || a.m_CurrentMode==AiMode.Struggle){
                     if(_floorActor!=null || _floorSurfaces.Count!=0)ReleaseAnimalSurface();
                     return;
                 }
+#else
+                if(_floorActor!=null || _floorSurfaces.Count!=0)ReleaseAnimalSurface();
+                return;
+#endif
             }
             // If the attack comes from behind the first frame can still have
             // the offscreen LOD disabled. Rebind once the native skin appears.
@@ -376,10 +387,18 @@ public sealed partial class CoreMod
                 return;
             }
             float drop=0;
+#if !WINTERMUTE
             if((bear || a.Cougar!=null) && _rearA && _rearB && _frontA && _frontB)
+#else
+            if(bear && _rearA && _rearB && _frontA && _frontB)
+#endif
             {
                 var lower=Mathf.Min(Mathf.Min(_rearA.position.y,_rearB.position.y),Mathf.Min(_frontA.position.y,_frontB.position.y));
+#if !WINTERMUTE
                 drop=Mathf.Clamp(lower-a.transform.position.y-(a.Cougar!=null ? .027f:.064f),0f,.96f);
+#else
+                drop=Mathf.Clamp(lower-a.transform.position.y-.064f,0f,.96f);
+#endif
             }
             var visualOffset=_encounterDisplayOffset+Quaternion.Euler(0f,_fallYaw,0f)*Vector3.forward*space-Vector3.up*drop;
             if(_contactBody!=null && _contactBody.Skin)

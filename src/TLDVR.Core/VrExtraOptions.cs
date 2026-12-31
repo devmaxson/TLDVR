@@ -3,10 +3,14 @@ namespace TLDVR.Core;
 public sealed partial class CoreMod
 {
     private string ExtraValue(int k)=>k==15 ? ExtraWords()[vrDraft[k]==1?9:8] : k==16 ? (vrDraft[k]==0?DotText().off:"+"+vrDraft[k]+" cm") : k==13 ? vrDraft[k]+"%" : k==12 ? (vrDraft[k]==0?vrWords.Defaults:vrDraft[k]+"%") : vrDraft[k]==1?DotText().on:DotText().off;
-    private string ExtraLabel(int k)=>k>=14 ? ControlLabels()[k-14] : k==13 ? SmoothingLabel() : k==12 ? StickLabel() : DotText().label;
+    private string ExtraLabel(int k)=>k==19 ? (vrWords.Tag=="de-DE"?"Distanzgriff":"Distance grab") :
+        k>=14 ? ControlLabels()[k-14] : k==13 ? SmoothingLabel() : k==12 ? StickLabel() : DotText().label;
 
     private string ExtraHelp(int k)
     {
+        if(k==19)return vrWords.Tag=="de-DE"
+            ? "Zeige mit einer freien Hand auf einen losen Gegenstand und halte Grip. Für Behälter nutze den Trigger."
+            : "Point a free hand at a loose item and hold Grip. Use Trigger for containers.";
         string text=ExtraWords()[k-11];
         if(k!=15)return text;
         string control=vrWheelKey.Length>0?vrWheelKey:vrWords.Tag switch {

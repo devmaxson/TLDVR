@@ -181,6 +181,7 @@ public sealed partial class CoreMod
     // A disabled, never activated stand-in lets the original code keep its own
     // distance, layers and decision. Neither live camera is moved.
     private vp_FPSCamera _iceQueryOrigin;
+#if !WINTERMUTE
     private static void AlignIceValidation(PlayerManager __instance,ref vp_FPSCamera __0)
     {
         var scope=_p5SprayRayScope;
@@ -206,6 +207,7 @@ public sealed partial class CoreMod
             mod._iceBridgeFailed=true;
         }
     }
+#endif
     private bool _iceBridgeFailed;
 
     private void InstallP5SprayRayHooks()
@@ -225,10 +227,12 @@ public sealed partial class CoreMod
             _harmony.Patch(cast,prefix: Hook(nameof(P5SprayRaycastPrefix)));
             _harmony.Patch(check,prefix: Hook(nameof(P5SprayPositionPrefix)),finalizer: Hook(nameof(P5SprayPositionFinalizer)));
             _p5SprayRayInstalled = true;
+#if !WINTERMUTE
             try {
                 var ice=typeof(PlayerManager).GetMethod("CheckForValidHolePlacement", BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic);
                 _harmony.Patch(ice,prefix: Hook(nameof(AlignIceValidation)));
             } catch(Exception ex){ LoggerInstance.Warning("Ice placement ray unavailable: "+ex.Message); }
+#endif
             LoggerInstance.Msg("P5-SPRAY ray-bridge installed: native scoped placement query only; camera writes=False mask/range/eligibility unchanged.");
         }
         catch (Exception exception)
@@ -307,8 +311,12 @@ public sealed partial class CoreMod
         if(_placementGhost!=pm.m_ObjectToPlace){
             _placementGhost=pm.m_ObjectToPlace;
             bool fromWheel = Time.unscaledTime <= wheelPlacementUntil;
+#if !WINTERMUTE
             bool decoration = pm.m_ObjectToPlaceDecorationItem != null
                 || GameManager.GetSafehouseManager()?.IsCustomizing() == true;
+#else
+            const bool decoration=false; // No safehouse decorations in the campaign.
+#endif
             placementLeft = fromWheel || (decoration && !_activeWorldInteractionRight);
             // Inventory Use and the wheel both enter TLD's PlaceMesh mode.
             // Inventory uses the right-hand pointer, the wheel retains the left hand.
@@ -351,7 +359,11 @@ public sealed partial class CoreMod
                 var gear = __instance.m_ItemInHands;
                 if (gear?.m_SprayPaintCan == null || !__instance.IsInDecalPlacementMode()
                     || __instance.m_DecalToPlace == null || __instance.m_ObjectToPlaceGearItem != null
+#if !WINTERMUTE
                     || __instance.m_ObjectToPlaceDecorationItem != null) return;
+#else
+) return;
+#endif
                 var owner = mod._rightPhysicalGrab.NativeEquippedItem == gear ? mod._rightPhysicalGrab
                     : mod._leftPhysicalGrab.NativeEquippedItem == gear ? mod._leftPhysicalGrab : null;
                 if (owner?.NativeVisualBound != true || owner.NativeReleasePending) return;

@@ -43,7 +43,7 @@ public sealed partial class CoreMod
         }else if(post&&camera==_xrWeaponCamera)_p5WeaponPostCount++;
     }
     private string P5RenderBoundarySummary()=>
-        $"renderBoundary=before:{_p5BeforeRenderCount}@{_p5BeforeRenderAt:F2}/worldPre:{_p5WorldPreCount}:{_p5WorldPreFrame}@{_p5WorldPreAt:F2}/worldPost:{_p5WorldPostCount}:{_p5WorldPostFrame}@{_p5WorldPostAt:F2}/weaponPost:{_p5WeaponPostCount}/display:{_display?.running}/xrFocus:{_sessionFocused}/appFocus:{Application.isFocused}/background:{Application.runInBackground}/nativeDisplayStats:{_p5DisplayStats}/xrEndFrame:unobserved";
+        $"renderBoundary=before:{_p5BeforeRenderCount}@{_p5BeforeRenderAt:F2}/worldPre:{_p5WorldPreCount}:{_p5WorldPreFrame}@{_p5WorldPreAt:F2}/worldPost:{_p5WorldPostCount}:{_p5WorldPostFrame}@{_p5WorldPostAt:F2}/weaponPost:{_p5WeaponPostCount}/display:{_display?.running}/xrFocus:{_sessionFocused}/appFocus:{Application.isFocused}/background:{Application.runInBackground}/nativeDisplayStats:{_p5DisplayStats}/xrEndFrame:{JournalSubmission.Summary}";
     private void TickP5RenderBoundary()
     {
         if(_p5RenderObserverFault)return;

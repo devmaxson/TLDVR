@@ -1,5 +1,11 @@
 using Il2Cpp;
+#if WINTERMUTE
+using ItemLiquidVolume=System.Single;
+using WaterMeasure=TLDVR.Core.WintermuteLitres;
+#else
 using Il2CppTLD.IntBackedUnit;
+using WaterMeasure=Il2CppTLD.IntBackedUnit.ItemLiquidVolume;
+#endif
 using UnityEngine;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 
@@ -25,6 +31,13 @@ public sealed partial class CoreMod
     private float fireWidth;
     private bool anchoredFire,wasBacking;
     private Transform firePage;
+    private static Quaternion ReadingAngle(Transform eye)
+    {
+        var angles=eye.eulerAngles;
+        float pitch=Mathf.Clamp(Mathf.DeltaAngle(0,angles.x),0,31f);
+        return Quaternion.Euler(pitch,angles.y,0);
+    }
+
     private void PrepareFirePage(bool open,bool refresh){
         if(!open || anchoredFire){firePage=null;return;}
         if(!refresh)return;
@@ -34,16 +47,27 @@ public sealed partial class CoreMod
             SetLayerRecursively(active,MenuCaptureLayer);
             // The picker is attached to the hearth. The next full page needs
             // a new world anchor even if the native UI never closed in between.
-            if((active.name is "Panel_FeedFire" or "Panel_FireStart") && _menuQuad && _xrWorldCamera){
+            if(_menuQuad && _xrWorldCamera){
                 var eye=_xrWorldCamera.transform;
                 // Sample once. A player looking down at embers should see
                 // the options without the screen following head movement.
-                float pitch=Mathf.Clamp(Mathf.DeltaAngle(0,eye.eulerAngles.x),0,31f);
-                var facing=Quaternion.Euler(pitch,eye.eulerAngles.y,0);
+                var facing=ReadingAngle(eye);
                 // Render in front of the hearth and its flame particles.
                 // Preserve angular size, including the distance preference.
                 float distance=ConfigureVrOverlay();
-                float depth=Mathf.Min(distance,.64f);
+                var host=active.name switch {
+                    "Panel_FeedFire"=>InterfaceManager.GetPanel<Panel_FeedFire>()?.m_FireplaceInteraction,
+                    "Panel_FireStart"=>InterfaceManager.GetPanel<Panel_FireStart>()?.m_FireplaceInteraction,
+                    "Panel_Cooking"=>InterfaceManager.GetPanel<Panel_Cooking>()?.m_CookingPotInteractedWith?.GetFireBeingUsed()?.GetComponentInParent<FireplaceInteraction>(),
+#if !WINTERMUTE
+                    "Panel_CookWater"=>InterfaceManager.GetPanel<Panel_CookWater>()?.m_CookingPotInteractedWith?.GetFireBeingUsed()?.GetComponentInParent<FireplaceInteraction>(),
+#endif
+                    _=>null
+                };
+                // Keep all four pages in front of the flame and the stove.
+
+                float depth=FirePageDepth(host,eye.position,facing,distance);
+
                 _menuQuad.transform.localScale*=depth/distance;
                 _menuQuad.transform.SetPositionAndRotation(
                     eye.position+facing*Vector3.forward*depth,facing);
@@ -51,6 +75,32 @@ public sealed partial class CoreMod
             }
         }
         firePage=active;
+    }
+
+    // Sample the nearby stove once, including the chimney. A fixed depth
+    // can intersect its mesh when the player leans over the cooktop.
+    private static float FirePageDepth(FireplaceInteraction host,Vector3 eye,Quaternion facing,float distance)
+    {
+        float depth=Mathf.Min(distance,.64f);
+#if !WINTERMUTE
+        if(!host || !host.Fire || host.Fire.m_Campfire)return depth;
+#else
+        if(!host || host.m_Campfire)return depth;
+#endif
+        try{
+            var forward=facing*Vector3.forward;
+            var axis=new Vector3(Mathf.Abs(forward.x),Mathf.Abs(forward.y),Mathf.Abs(forward.z));
+            foreach(var part in host.GetComponentsInChildren<Renderer>(false)){
+                if(!part || !part.enabled || part is ParticleSystemRenderer)continue;
+                var bounds=part.bounds;
+                if(bounds.SqrDistance(eye)>.90f*.90f)continue;
+                float centre=Vector3.Dot(bounds.center-eye,forward);
+                float half=Vector3.Dot(bounds.extents,axis);
+                if(centre+half<=0)continue;
+                depth=Mathf.Min(depth,Mathf.Max(.26f,centre-half-.065f));
+            }
+        }catch{ /* The standard depth remains usable on a missing renderer. */ }
+        return depth;
     }
 
     private GearItem fireTorch;
@@ -181,16 +231,25 @@ public sealed partial class CoreMod
         var c=Instance;__state=c?.vrFireSelection??false;
         try{
             if(c==null || !c._sessionStarted || c.viewOnly || !__instance.m_FireplaceInteractedWith)return;
+#if !WINTERMUTE
             var entries=__instance.m_ActionPickerItemDataList;
             if(entries==null || __0<0 || __0>=entries.Count)return;
             string key=entries[__0].m_LocID;
             if(key==Panel_ActionPicker.LOCID_FEEDFIRE || key==Panel_ActionPicker.LOCID_STARTFIRE){
+#else
+            // Use the authored fire callback on this picker. The legacy
+            // assembly does not export the Survival localisation constants.
+            var entries=__instance.m_ActionPickerItemDataList;
+            if(entries==null || __0<0 || __0>=entries.Count)return;
+            if(__instance.m_FireplaceInteractedWith){
+#endif
                 c.CaptureFireHeading();
                 c.vrFireSelection=true;
                 c.vrFireSelectionUntil=Time.unscaledTime+1.5f;
             }
         }catch{} // Native selection remains available during scene teardown.
     }
+#if !WINTERMUTE
     private static void BeginVrFeedFire(FireplaceInteraction __instance,ref float __0,out bool __state)
     {
         var c=Instance;__state=c?.vrFireSelection??false;
@@ -219,6 +278,20 @@ public sealed partial class CoreMod
             c.LoggerInstance.Warning("Optional VR feed fallback unavailable: "+e.Message);
         }
     }
+#else
+    private static void BeginVrFeedFire(GameObject __0,ref float __1,out bool __state)
+    {
+        var c=Instance;
+        __state=c?.vrFireSelection??false;
+        try{
+            if(c==null || !c._sessionStarted || c.viewOnly || c._titleActive || !WintermuteFire.Resolve(__0))return;
+            c.CaptureFireHeading();
+            c.vrFireSelection=true;
+            c.vrFireSelectionUntil=Time.unscaledTime+1.5f;
+            __1=0f;
+        }catch{}
+    }
+#endif
     private static Exception EndVrFireSelection(bool __state,Exception __exception)
     {
         if(Instance!=null){
@@ -235,10 +308,14 @@ public sealed partial class CoreMod
     private Color backingTint;
     private int layoutAfter;
     private Rect rowArea;
+    private Mesh pickerOutline;
+    private Vector2 pickerSize;
+    private Rect rowBacking;
     private void FireContrast(Panel_ActionPicker picker){
         if(!_menuBackdrop)return;
         if(Time.frameCount<=layoutAfter){
             var box=new Rect(-.222f,-.084f,.444f,.168f);
+            rowBacking=box;
             var bg=picker.m_SpriteBG;
             if(bg && _desktopUiCamera){
                 var corners=bg.worldCorners;
@@ -248,6 +325,9 @@ public sealed partial class CoreMod
                 if(width>.065f && width<.82f && height>.035f && height<.45f){
                     float w=Mathf.Clamp(width+.024f,.207f,.82f),h=Mathf.Clamp(height+.027f,.134f,.32f);
                     box=new Rect((b.x+a.x-w-1)*.5f,(b.y+a.y-h-1)*.5f,w,h);
+                    // The click area includes a safety margin. Keep the visible
+                    // backing closer to the native art, including short rows.
+                    rowBacking=new Rect((a.x+b.x-width-1)*.5f,(a.y+b.y-height-1)*.5f,width,height);
                 }
             }
             rowArea=box;
@@ -257,9 +337,20 @@ public sealed partial class CoreMod
             // Contrast only behind the actual row, preserving transparent borders.
             var tr=_menuBackdrop.transform;
             tr.localPosition=new Vector3(rowArea.center.x,rowArea.center.y,.004f);
-            tr.localScale=new Vector3(rowArea.width,rowArea.height,1);
-            _menuBackdropMaterial.color=new Color(.01f,.014f,.02f,.82f);
-            _menuBackdrop.SetActive(true);
+            tr.localScale=new Vector3(rowBacking.width,rowBacking.height,1);
+            var scale=_menuQuad.transform.localScale;
+            var size=new Vector2(scale.x*rowBacking.width,scale.y*rowBacking.height);
+            if(size.x>.001f && size.y>.001f && (!pickerOutline || size!=pickerSize)){
+                if(!pickerOutline)pickerOutline=new Mesh{name="TLDVR picker backing"};
+                BuildPanelOutline(pickerOutline,size.x,size.y,Mathf.Min(.012f,size.y*.09f));
+                pickerSize=size;
+            }
+            if(pickerOutline && _menuBackdrop.GetComponent<MeshFilter>() is { } back && back.sharedMesh!=pickerOutline)
+                back.sharedMesh=pickerOutline;
+            _menuBackdropMaterial.color=new Color(0,0,0,.40f);
+            // Do not stack a second dark surface on top of TLD's own row.
+            var art=picker.m_SpriteBG;
+            _menuBackdrop.SetActive(!art || !art.isActiveAndEnabled || art.alpha<.05f);
         }
     }
 
@@ -274,6 +365,7 @@ public sealed partial class CoreMod
         if(_menuBackdrop){
             _menuBackdrop.transform.localPosition=backingAt;
             _menuBackdrop.transform.localScale=backingSize;
+            if(floatingPanel)_menuBackdrop.GetComponent<MeshFilter>().sharedMesh=floatingPanel;
             if(_menuBackdropMaterial)_menuBackdropMaterial.color=backingTint;
             _menuBackdrop.SetActive(wasBacking);
         }
@@ -283,7 +375,11 @@ public sealed partial class CoreMod
         if(!_menuQuad || !_xrWorldCamera)return;
         var q=_menuQuad.transform;
         var chooser=open ? InterfaceManager.GetPanel<Panel_ActionPicker>():null;
-        var obj=chooser && chooser.IsEnabled()?chooser.GetObjectInteractedWith():null;
+        // A picker can still be enabled while its full-size successor opens.
+        // Release the small object's pose and mask before laying out that page.
+        bool full=chooser && chooser.IsEnabled() && _vrMenuPanels.Any(x=>x.Panel && x.IsOpen &&
+            (x.Panel.name is "Panel_FeedFire" or "Panel_FireStart" or "Panel_CookWater" or "Panel_Cooking"));
+        var obj=!full && chooser && chooser.IsEnabled()?chooser.GetObjectInteractedWith():null;
         if(!obj || (!chooser.m_FireplaceInteractedWith && !chooser.m_CookingSlotInteractedWith &&
             !obj.GetComponentInParent<CookingPotItem>())){
             ResetFirePicker();
@@ -295,12 +391,24 @@ public sealed partial class CoreMod
             var eye=_xrWorldCamera.transform.position;
             var at=obj.transform.position;
             if(chooser.m_CookingSlotInteractedWith)at=chooser.m_CookingSlotInteractedWith.transform.position;
+#if !WINTERMUTE
             else if(chooser.m_FireplaceInteractedWith?.Fire)at=chooser.m_FireplaceInteractedWith.Fire.transform.position;
+#else
+            else if(chooser.m_FireplaceInteractedWith)at=chooser.m_FireplaceInteractedWith.transform.position;
+#endif
             var toward=Vector3.ProjectOnPlane(eye-at,Vector3.up).normalized;
             var p=at+Vector3.up*.29f+toward*.115f;
             var hearth=chooser.m_FireplaceInteractedWith;
+#if !WINTERMUTE
             if(!chooser.m_CookingSlotInteractedWith && hearth && hearth.Fire && !obj.GetComponentInParent<CookingPotItem>()){
+#else
+            if(!chooser.m_CookingSlotInteractedWith && hearth && !obj.GetComponentInParent<CookingPotItem>()){
+#endif
+#if !WINTERMUTE
                 if(hearth.Fire.m_Campfire){
+#else
+                if(hearth.m_Campfire){
+#endif
                 // Keep at least 40 cm horizontal space between player and buttons
                 // where possible, including a seated player leaning over the ring.
                 float horizontal=Vector3.ProjectOnPlane(eye-at,Vector3.up).magnitude;
@@ -308,7 +416,12 @@ public sealed partial class CoreMod
                 p=at+toward*inward+Vector3.up*.26f;
             }
                 else if(FireDoor(hearth) is {Pivot: not null} g){
+#if !WINTERMUTE
                     var top=hearth.m_CookingSlots?.FirstOrDefault(s=>s && s.m_GearPlacePoint);
+#else
+                var top=WintermuteFire.Owner(hearth).GetComponentsInChildren<CookingSlot>(false)
+                    .FirstOrDefault(s=>s && s.m_GearPlacePoint && s.m_FireplaceHost==hearth);
+#endif
                     float d=top ? top.transform.position.y-g.Centre.y : .44f;
                     p=g.Centre+Vector3.up*Mathf.Clamp(d*.68f,.12f,.35f)+toward*.065f;
                 }
@@ -415,6 +528,77 @@ public sealed partial class CoreMod
         drivenLeaf=null;
     }
 
+    // A rotating collider can displace the player before the native open
+    // animation runs. Ignore only the moving leaf and the player capsule.
+    // Keep the stove, its slots, held objects and the rest of the world solid.
+    private CharacterController gratePlayer;
+    private Collider grateLeaf;
+    private void ProtectGratePlayer(Grate g)
+    {
+        if(grateLeaf || !g.Door || !g.Door.enabled || g.Door.isTrigger)return;
+        try{
+            var body=PlayerManager.GetPlayerController();
+            if(!body || !body.enabled || Physics.GetIgnoreCollision(body,g.Door))return;
+            Physics.IgnoreCollision(body,g.Door,true);
+            gratePlayer=body;
+            grateLeaf=g.Door;
+        }catch{ /* Keep the native collision if the pair is unavailable. */ }
+    }
+
+    private void RestoreGratePlayer(bool force=false)
+    {
+        if(!grateLeaf || !gratePlayer){grateLeaf=null;gratePlayer=null;return;}
+        try{
+            if(!force){
+                if(heldGrate?.Door==grateLeaf || settlingGrate?.Door==grateLeaf)return;
+                // A physics query can miss the ignored pair. Compare the
+                // actual bounds, including the controller's contact margin.
+                var clearance=gratePlayer.bounds;
+                clearance.Expand(2f*(gratePlayer.skinWidth+.02f));
+                if(clearance.Intersects(grateLeaf.bounds))return;
+            }
+            Physics.IgnoreCollision(gratePlayer,grateLeaf,false);
+        }catch{
+            try{Physics.IgnoreCollision(gratePlayer,grateLeaf,false);}catch{}
+        }
+        gratePlayer=null;
+        grateLeaf=null;
+    }
+
+    // The hand update can be skipped entirely when a panel takes ownership,
+    // tracking drops or a hand starts another interaction. Settle the grate
+    // independently and keep checking clearance until the pair is solid again.
+    private void AdvanceGrate()
+    {
+        if(heldGrate!=null){
+            bool right=grateHand==_rightPhysicalGrab;
+            bool tracked=right?_rightControllerTracked:_leftControllerTracked;
+            var grip=right?_rightGripButton:_leftGripButton;
+            if(!tracked || !grip.Held || !_sessionFocused || _inspectModeActive ||
+               !_leftControllerAnchor || !_rightControllerAnchor || HasEncounterControl ||
+               IsModalWorldInteractionUiActive())FinishGrate();
+        }
+        TickGrateSettle();
+        if(grateLeaf)RestoreGratePlayer();
+    }
+
+    private void CancelGrate()
+    {
+        try{
+            var g=heldGrate??settlingGrate;
+            var leaf=drivenLeaf?drivenLeaf:settlingLeaf;
+            bool wasOpen=heldGrate!=null?grateWasOpen:settleWasOpen;
+            if(g!=null && g.Stove && leaf && g.Stove.m_Open==wasOpen &&
+               g.Stove.m_ObjectAnim && !g.Stove.m_ObjectAnim.IsAnimating())
+                leaf.localRotation=heldGrate!=null?grateStart:settlingNativeStart;
+        }catch{ /* The stove may already have left the scene. */ }
+        heldGrate=settlingGrate=null;
+        drivenLeaf=settlingLeaf=null;
+        grateHand=null;
+        grateTripped=false;
+        RestoreGratePlayer(true);
+    }
+
     private void TickGrateSettle()
     {
         var g=settlingGrate;
@@ -443,8 +627,16 @@ public sealed partial class CoreMod
         // A brief native pain sound, never an affliction or a forced subtitle.
         // Leave the actual damage rules to TLD. Do not speak over dialogue.
         try{
+#if !WINTERMUTE
             var host=g.Stove.GetComponent<FireplaceInteraction>();
+#else
+            var host=g.Stove.GetFire();
+#endif
+#if !WINTERMUTE
             if(!host || !host.Fire || !host.Fire.IsBurning() || !TrialBare ||
+#else
+            if(!host || !host.IsBurning() || !TrialBare ||
+#endif
                AtVrRadio || Time.unscaledTime<nextHotGrip)return;
             var centre=g.Door.bounds.center;
             var p=grateGrabPoint-centre;
@@ -480,6 +672,7 @@ public sealed partial class CoreMod
                 grateStart=drivenLeaf.localRotation;
                 LoggerInstance.Msg($"VR grate driver {drivenLeaf.name} span={Quaternion.Angle(grateStart,grateEnd):F1}");
             }
+            ProtectGratePlayer(g);
             grateFraction=0;grateTripped=true;
             PulseControllerHaptics(hand.Right,.30f,.045f);
             GrateContactCue(g,hand);
@@ -510,9 +703,17 @@ public sealed partial class CoreMod
         return true;
     }
     private Grate FireDoor(FireplaceInteraction host){
+#if !WINTERMUTE
         if(!host || host.Fire.m_Campfire)return null;
+#else
+        if(!host || host.m_Campfire)return null;
+#endif
         if(grate!=null && grate.Stove && grate.Stove.gameObject==host.gameObject)return grate;
+#if !WINTERMUTE
         var stove=host.GetComponent<WoodStove>();
+#else
+        var stove=WintermuteFire.Owner(host).GetComponent<WoodStove>();
+#endif
         if(!stove)return null;
         var door=stove.GetComponentsInChildren<Collider>(true).FirstOrDefault(t=>t &&
             t.name.Contains("Door",StringComparison.OrdinalIgnoreCase));
@@ -536,7 +737,11 @@ public sealed partial class CoreMod
         entry.Side=Vector3.Cross(Vector3.up,entry.Normal);
         entry.HalfWidth=Mathf.Clamp(Mathf.Abs(Vector3.Dot(center-pivot.position,entry.Side)),.084f,.235f);
         entry.HalfHeight=Mathf.Clamp(door.bounds.extents.y,.075f,.22f);
+#if !WINTERMUTE
         entry.Depth=Mathf.Clamp(Vector3.Dot(host.Fire.transform.position-center,entry.Normal)+.16f,.20f,.52f);
+#else
+        entry.Depth=Mathf.Clamp(Vector3.Dot(host.transform.position-center,entry.Normal)+.16f,.20f,.52f);
+#endif
         return grate=entry;
     }
 
@@ -544,7 +749,11 @@ public sealed partial class CoreMod
         int n=NearHearth(p,.105f);
         for(int i=0;i<n;i++){
             var hit=hearthHits[i];if(!hit || !hit.name.Contains("Door",StringComparison.OrdinalIgnoreCase))continue;
+#if !WINTERMUTE
             var host=hit.GetComponentInParent<FireplaceInteraction>();
+#else
+            var host=WintermuteFire.Resolve(hit.gameObject);
+#endif
             var g=FireDoor(host);
             if(g==null || !g.Pivot || g.Door!=hit || g.Inside(p) || g.Stove.m_ClosePending ||
                g.Stove.m_ObjectAnim.IsAnimating())continue;
@@ -565,16 +774,44 @@ public sealed partial class CoreMod
         float max=reach*reach;
         for(int i=0;i<count;i++){
             var hit=hearthHits[i];if(!hit)continue;
+#if !WINTERMUTE
             var host=hit.GetComponentInParent<FireplaceInteraction>();
+#else
+            var host=WintermuteFire.Resolve(hit.gameObject);
+#endif
+#if !WINTERMUTE
             if(!host || !host.isActiveAndEnabled || !host.Fire)continue;
+#else
+            if(!host || !host.isActiveAndEnabled)continue;
+#endif
             if(coldTinder){
+#if !WINTERMUTE
                 if(host.Fire.IsBurning() || host.Fire.IsEmbers() || Fire.IsStartingFireUIInProgress() ||
+#else
+                if(host.IsBurning() || host.IsEmbers() || Fire.IsStartingFireUIInProgress() ||
+#endif
+#if !WINTERMUTE
                     !host.Fire.isActiveAndEnabled || host.Fire.m_IsPerpetual)continue;
+#else
+                    !host.isActiveAndEnabled || host.m_IsPerpetual)continue;
+#endif
+#if !WINTERMUTE
             }else if(ignition?!host.Fire.IsBurning():!host.Fire.CanFeedFire())continue;
+#else
+            }else if(ignition?!host.IsBurning():!host.CanFeedFire())continue;
+#endif
+#if !WINTERMUTE
             var flame=host.Fire.transform.position;
+#else
+            var flame=host.transform.position;
+#endif
             var diff=p-flame;
             float d=diff.sqrMagnitude;
+#if !WINTERMUTE
             if(host.Fire.m_Campfire){
+#else
+            if(host.m_Campfire){
+#endif
                 if(diff.y<-.115f || diff.y>(pullingTorch?.415f:.43f))continue;
                 float bed=pullingTorch?.245f:.24f;
                 d=Mathf.Pow(Mathf.Max(0,Vector3.ProjectOnPlane(diff,Vector3.up).magnitude-bed),2);
@@ -600,17 +837,30 @@ public sealed partial class CoreMod
             var offset=p-place.transform.position;
             if(offset.y<-.055f || offset.y>.205f || offset.sqrMagnitude>min ||
                Vector3.ProjectOnPlane(offset,Vector3.up).sqrMagnitude>.16f*.16f)continue;
-            if(!slot.CanCookingSlotBeUsed() || !(place.m_AllowAllCookingItems ? GameManager.GetPlayerManagerComponent().CanPlaceCookingItemOnPoint(gear) : place.IsAllowedGearItem(gear)))continue;
+            var player=GameManager.GetPlayerManagerComponent();
+            if(!player || !(place.m_AllowAllCookingItems ? player.CanPlaceCookingItemOnPoint(gear) : place.IsAllowedGearItem(gear)))continue;
+            // Temperature gates cooking. An empty vessel may occupy the
+            // native place point before ignition, just as in the picker.
+            if(!slot.CanCookingSlotBeUsed()){
+                var pot=gear.m_CookingPotItem;
+                if(!pot || pot.IsDummyPot() || pot.IsCookingSomething() || pot.m_GearItemBeingCooked ||
+                    pot.m_LitersWaterBeingBoiled>WaterMeasure.Zero ||
+                    pot.m_LitersSnowBeingMelted>WaterMeasure.Zero ||
+                    player.GetGearPlacePoint(slot.gameObject,place.transform.position)!=place)continue;
+            }
+            if(handTrial && OccupiedBurner(slot,gear))continue;
             best=place;min=offset.sqrMagnitude;
         }
         return best;
     }
 
-    private bool TryFillSkillet(PhysicalHandGrabState hand,GearItem meat,Vector3 from){
+    private bool TryFillSkillet(PhysicalHandGrabState hand,GearItem meat,Vector3 from,GearPlacePoint empty){
         // The native cooking action removes its ingredient from inventory.
         // Never feed it a stack, a recipe or a can which still needs opening.
         if(meat.m_StackableItem?.m_Units>1)return false;
         int n=NearHearth(from,.26f);
+        CookingPotItem target=null;
+        float nearest=empty?Vector3.ProjectOnPlane(from-empty.transform.position,Vector3.up).sqrMagnitude:float.PositiveInfinity;
         for(int i=0;i<n;i++){
             var hit=hearthHits[i];if(!hit)continue;
             var slot=hit.GetComponentInParent<CookingSlot>();
@@ -619,18 +869,19 @@ public sealed partial class CoreMod
             if(!pot || !pot.m_CanCookMeat || !pot.IsAttachedToGearPlacePoint() ||
                 !pot.AttachedFireIsBurning() || pot.IsDummyPot() || !pot.CanCookItem(meat) ||
                 pot.m_IsBeingInspected || pot.IsBeingPlaced() || pot.IsCookingSomething() ||
-                pot.m_GearItemBeingCooked || pot.m_LitersWaterBeingBoiled>Il2CppTLD.IntBackedUnit.ItemLiquidVolume.Zero ||
-                pot.m_LitersSnowBeingMelted>Il2CppTLD.IntBackedUnit.ItemLiquidVolume.Zero)continue;
+                pot.m_GearItemBeingCooked || pot.m_LitersWaterBeingBoiled>WaterMeasure.Zero ||
+                pot.m_LitersSnowBeingMelted>WaterMeasure.Zero)continue;
             var delta=from-pot.transform.position;
             if(delta.y<-.05f || delta.y>.205f || delta.x*delta.x+delta.z*delta.z>.16f*.16f)continue;
-            if(!CommitHeldItemToInventory(hand,meat,hand.Right?_rightControllerAnchor:_leftControllerAnchor,false))return false;
-            if(meat && meat.m_InPlayerInventory && !pot.IsCookingSomething() && pot.CanCookItem(meat)){
-                pot.StartCooking(meat);
-                LoggerInstance.Msg($"VR cooked in vessel {pot.name} attached={pot.m_GearItemBeingCooked==meat}");
-            }
-            return true;
+            float ds=delta.x*delta.x+delta.z*delta.z;
+            if(ds<nearest){nearest=ds;target=pot;}
         }
-        return false;
+        if(!target || !CommitHeldItemToInventory(hand,meat,hand.Right?_rightControllerAnchor:_leftControllerAnchor,false))return false;
+        if(meat && meat.m_InPlayerInventory && !target.IsCookingSomething() && target.CanCookItem(meat)){
+            target.StartCooking(meat);
+            LoggerInstance.Msg($"VR cooked in vessel {target.name} attached={target.m_GearItemBeingCooked==meat}");
+        }
+        return true;
     }
 
     private sealed class SnowCarry {
@@ -642,6 +893,33 @@ public sealed partial class CoreMod
         internal VesselTip tip;
         internal float ground,radius,baseY,nextScrape,rearm;
         internal int loads,pours;
+#if !WINTERMUTE
+        internal bool identityChecked;
+#endif
+        internal WaterMeasure amount=WaterMeasure.Zero;
+        internal GearPlacePoint seat;
+        internal void AddSnow(CookingPotItem pot){
+#if WINTERMUTE
+            amount=pot.m_WaterCapacity;
+#else
+            var panel=InterfaceManager.GetPanel<Panel_CookWater>();
+            var step=panel?panel.GetDeltaLiters():WaterMeasure.HalfLiter;
+            if(step<=WaterMeasure.Zero)step=WaterMeasure.HalfLiter;
+            amount=WaterMeasure.Min(pot.m_WaterCapacity,amount+step);
+#endif
+            loads++;
+        }
+        internal void ShowLevel(CookingPotItem pot){
+#if !WINTERMUTE
+            var tr=view.transform;
+            float fraction=Mathf.Clamp01(amount/pot.m_WaterCapacity);
+            var source=pot.m_GrubMeshFilter.transform;
+            var scale=source.localScale;
+            tr.localScale=new Vector3(scale.x,scale.y*fraction,scale.z);
+            tr.localPosition=source.localPosition+source.localRotation*Vector3.up*
+                (pot.m_SnowMesh.bounds.min.y*scale.y*(1-fraction));
+#endif
+        }
         internal Vector3 opening;
         internal bool Rim(GearItem gear,out Vector3 center,out Vector3 edge)
         {
@@ -664,7 +942,7 @@ public sealed partial class CoreMod
         }
         internal void Empty(bool release=true){
             if(view){view.SetActive(false);UnityEngine.Object.Destroy(view);}
-            view=null;ground=0;tip=default;stroke=default;
+            view=null;ground=0;tip=default;stroke=default;amount=WaterMeasure.Zero;
             if(release){vessel=null;radius=0;next=rearm=nextScrape=0;loads=pours=0;}
             else{rearm=Time.unscaledTime+.15f;pours++;}
         }
@@ -673,26 +951,26 @@ public sealed partial class CoreMod
     private static bool CanScoop(CookingPotItem pot) => pot && pot.m_SnowMesh && pot.m_GrubMeshFilter &&
         !pot.IsDummyPot() && !pot.m_IsBeingInspected && !pot.IsBeingPlaced() &&
         !pot.IsCookingSomething() && !pot.m_GearItemBeingCooked &&
-        pot.m_WaterCapacity>Il2CppTLD.IntBackedUnit.ItemLiquidVolume.Zero &&
-        !(pot.m_LitersWaterBeingBoiled>Il2CppTLD.IntBackedUnit.ItemLiquidVolume.Zero) &&
-        !(pot.m_LitersSnowBeingMelted>Il2CppTLD.IntBackedUnit.ItemLiquidVolume.Zero);
+        pot.m_WaterCapacity>WaterMeasure.Zero &&
+        !(pot.m_LitersWaterBeingBoiled>WaterMeasure.Zero) &&
+        !(pot.m_LitersSnowBeingMelted>WaterMeasure.Zero);
     // Collect the water through the game's own cooking transaction before
     // normal pickup can merge the empty container into an inventory stack.
     private bool CollectWaterForStorage(GearItem gear)
     {
         var pot = gear.m_CookingPotItem;
         if (!pot || pot.m_GearItemBeingCooked || pot.IsDummyPot()
-            || pot.m_LitersWaterBeingBoiled <= ItemLiquidVolume.Zero) return true;
+            || pot.m_LitersWaterBeingBoiled <= WaterMeasure.Zero) return true;
         var state = pot.GetCookingState();
         if (pot == mouthWaterPot || mouthVessel == gear || pot.IsAttachedToGearPlacePoint()
-            || pot.GetFireBeingUsed() || pot.m_LitersSnowBeingMelted > ItemLiquidVolume.Zero
+            || pot.GetFireBeingUsed() || pot.m_LitersSnowBeingMelted > WaterMeasure.Zero
             || state == CookingPotItem.CookingState.Ruined)
             return false;
         var inventory = GameManager.GetInventoryComponent();
         if (!inventory) return false;
         ItemLiquidVolume Water() =>
-            (inventory.GetPotableWaterSupply()?.m_WaterSupply?.m_VolumeInLiters ?? ItemLiquidVolume.Zero)
-            + (inventory.GetNonPotableWaterSupply()?.m_WaterSupply?.m_VolumeInLiters ?? ItemLiquidVolume.Zero);
+            (inventory.GetPotableWaterSupply()?.m_WaterSupply?.m_VolumeInLiters ?? WaterMeasure.Zero)
+            + (inventory.GetNonPotableWaterSupply()?.m_WaterSupply?.m_VolumeInLiters ?? WaterMeasure.Zero);
         var before = Water();
         var amount = pot.m_LitersWaterBeingBoiled;
         try { pot.PickUpCookedItem(); }
@@ -710,9 +988,13 @@ public sealed partial class CoreMod
                     pot.UpdateVisuals();
                 }
             }
+#if WINTERMUTE
+            LoggerInstance.Msg($"VR water stow {amount:F3}L credited={credit:F3}L");
+#else
             LoggerInstance.Msg($"VR water stow {amount.ToQuantity(1f):F3}L credited={credit.ToQuantity(1f):F3}L");
+#endif
         }
-        return !pot || pot.m_LitersWaterBeingBoiled <= ItemLiquidVolume.Zero;
+        return !pot || pot.m_LitersWaterBeingBoiled <= WaterMeasure.Zero;
     }
 
     private void SnowMotion(PhysicalHandGrabState hand,SnowCarry scoop){
@@ -738,9 +1020,10 @@ public sealed partial class CoreMod
         var handOffset=grip.position-head.position;
         float up=gear.transform.up.y;
         bool filled=pot.GetCookingState()==CookingPotItem.CookingState.Ready &&
-            pot.m_LitersWaterBeingBoiled>ItemLiquidVolume.Zero;
+            pot.m_LitersWaterBeingBoiled>WaterMeasure.Zero;
         if(scoop.view || filled){
-            scoop.stroke=default;
+            bool more=scoop.view && !filled && scoop.amount<pot.m_WaterCapacity;
+            if(!more)scoop.stroke=default;
             if(scoop.view && !CanScoop(pot)){scoop.Empty();return;}
             // The backpack is head-relative. Also protect the rear of the
             // tracked torso while looking over a shoulder. Read the cached
@@ -755,14 +1038,21 @@ public sealed partial class CoreMod
             bool clear=forward.sqrMagnitude>.9f &&
                 VesselTip.ClearOfBack(Vector3.Dot(handOffset,forward),Vector3.Dot(handOffset,torso)) &&
                 (!TryGetP5MouthPosition(out var mouth) || (mouth-p).sqrMagnitude>.28f*.28f);
-            if(!scoop.tip.Advance(clear,new System.Numerics.Vector3(handOffset.x,handOffset.y,handOffset.z),up,now))return;
+            if(!scoop.tip.Advance(clear,new System.Numerics.Vector3(handOffset.x,handOffset.y,handOffset.z),up,now)){
+                if(more)CollectSnow(hand,scoop,gear,pot,up,handOffset,now);
+                return;
+            }
             bool snowPour=scoop.view!=null;
             if(snowPour){
                 scoop.Empty(false);
                 try{GameAudioManager.PlaySound(3103465456u,gear.gameObject);}catch{}
             }else{
+#if WINTERMUTE
+                LoggerInstance.Msg($"VR vessel pour {gear.name} volume={pot.m_LitersWaterBeingBoiled:F3}L");
+#else
                 LoggerInstance.Msg($"VR vessel pour {gear.name} volume={pot.m_LitersWaterBeingBoiled.ToQuantity(1f):F3}L");
-                pot.m_LitersWaterBeingBoiled=ItemLiquidVolume.Zero;
+#endif
+                pot.m_LitersWaterBeingBoiled=WaterMeasure.Zero;
                 pot.SetUpGrubMesh();pot.UpdateVisuals();
                 try{GameAudioManager.PlaySound(3031581790u,gear.gameObject);}catch{}
             }
@@ -776,6 +1066,9 @@ public sealed partial class CoreMod
             return;
         }
         scoop.tip=default;
+        CollectSnow(hand,scoop,gear,pot,up,handOffset,now);
+    }
+    private void CollectSnow(PhysicalHandGrabState hand,SnowCarry scoop,GearItem gear,CookingPotItem pot,float up,Vector3 handOffset,float now){
         if(!CanScoop(pot)){scoop.stroke=default;return;}
         if(!scoop.Rim(gear,out var rim,out var lip)){scoop.stroke=default;return;}
         var axis=gear.transform.up;
@@ -799,7 +1092,33 @@ public sealed partial class CoreMod
         if(!collected)return;
         if(pot.m_MeltSnowMaterialsList==null || pot.m_MeltSnowMaterialsList.Length==0)return;
         // A held preview adds no liquid, inventory item or time. TLD owns melting on placement.
-        scoop.loads++;
+        scoop.AddSnow(pot);
+        if(scoop.view)scoop.ShowLevel(pot);
+        else ShowSnowMesh(pot,scoop);
+        PulseControllerHaptics(hand.Right,scoop.amount>=pot.m_WaterCapacity?.43f:.26f,.04f);
+#if !WINTERMUTE
+        // Feedback is optional. Losing a label cannot throw away the snow.
+        ShowSnowVolume(hand.Right,scoop.amount,pot.m_WaterCapacity);
+#endif
+    }
+
+#if !WINTERMUTE
+    private readonly P5HudNotice[] recentSnow=new P5HudNotice[2];
+    private void ShowSnowVolume(bool right,WaterMeasure amount,WaterMeasure capacity)
+    {
+        try {
+            int side=right?1:0;
+            if(recentSnow[side]!=null)_p5Notices.Remove(recentSnow[side]);
+            bool de=Localization.Language=="German";
+            var culture=de?System.Globalization.CultureInfo.GetCultureInfo("de-DE"):System.Globalization.CultureInfo.InvariantCulture;
+            string Litres(WaterMeasure v)=>v.ToQuantity(1f).ToString("0.##",culture);
+            string label=(de?"Schnee   ":"Snow   ")+Litres(amount)+" / "+Litres(capacity)+" L";
+            recentSnow[side]=new P5HudNotice{Text=label,Scoop=true,Born=Time.unscaledTime,Duration=1.65f,StartAlpha=1f,Priority=2,Repeats=1};
+            EnqueueP5Notice(recentSnow[side]);
+        } catch { }
+    }
+#endif
+    private static void ShowSnowMesh(CookingPotItem pot,SnowCarry scoop){
         var node=scoop.view=new GameObject("Held snow");
         node.layer=pot.m_GrubMeshFilter.gameObject.layer;
         var source=pot.m_GrubMeshFilter.transform;
@@ -809,16 +1128,17 @@ public sealed partial class CoreMod
         node.transform.localScale=source.localScale;
         node.AddComponent<MeshFilter>().sharedMesh=pot.m_SnowMesh;
         node.AddComponent<MeshRenderer>().sharedMaterials=pot.m_MeltSnowMaterialsList;
-        PulseControllerHaptics(hand.Right,.26f,.03f);
+        scoop.ShowLevel(pot);
     }
     private void HeldSnow(){
+        CheckSnow();
         SnowMotion(_leftPhysicalGrab,scoops[0]);
         SnowMotion(_rightPhysicalGrab,scoops[1]);
         foreach(var scoop in scoops)if(scoop.flow.active){
             try{scoop.flow.Draw();}catch(System.Exception e){LoggerInstance.Warning($"Vessel stream {e.GetType().Name}");scoop.flow.Clear();}
         }
     }
-    private void ClearSnow(){foreach(var scoop in scoops){scoop.Empty();scoop.flow.Clear();}}
+    private void ClearSnow(){foreach(var s in coldSnow)s.Empty();coldSnow.Clear();foreach(var scoop in scoops){scoop.Empty();scoop.flow.Clear();}}
 
     // A short sequence of water streaks. No physics objects or persistent update loop.
     private sealed class WaterTrail
@@ -895,9 +1215,13 @@ public sealed partial class CoreMod
         var gear=hand.HeldItem;
         if(!gear || (!gear.m_FuelSourceItem && !gear.m_CookingPotItem && !gear.m_Cookable) || gear.m_InPlayerInventory || gear.m_CantDropItem || hand.DirectToolActive || gear.IsLitLightsource())return false;
         var from=gear.transform.position;
+        var bottom=from;
+        if(gear.m_CookingPotItem && TryGetGearWorldVisualBounds(gear,out var vesselBounds))
+            bottom=new Vector3(vesselBounds.center.x,vesselBounds.min.y,vesselBounds.center.z);
+        var place=EmptyBurner(gear,bottom);
+        if(!place && bottom!=from)place=EmptyBurner(gear,from);
         if(gear.m_Cookable && gear.m_FoodItem && gear.m_FoodItem.m_IsRawMeat &&
-            TryFillSkillet(hand,gear,from))return true;
-        var place=EmptyBurner(gear,from);
+            TryFillSkillet(hand,gear,from,place))return true;
         if(place){
             ReleasePhysicalGrab(hand,false);
             if(!gear || gear.m_InPlayerInventory || place.GetPlacedGear())return true;
@@ -905,12 +1229,21 @@ public sealed partial class CoreMod
             gear.DisablePhysics();
             gear.transform.SetPositionAndRotation(place.transform.position,place.transform.rotation);
             place.ItemPlaced(null,gear);
+            if(place.GetPlacedGear()!=gear){
+                gear.EnablePhysics();
+                return true;
+            }
             var held=scoops[hand.Right?1:0];
             var pot=gear.m_CookingPotItem;
-            if(held.vessel==gear && held.view && place.GetPlacedGear()==gear && CanScoop(pot) && pot.AttachedFireIsBurning()){
+            if(handTrial && held.vessel==gear && held.view && place.GetPlacedGear()==gear){
+                LeaveSnow(held,place);
+                CheckSnow();
+            }else if(held.vessel==gear && held.view && place.GetPlacedGear()==gear && CanScoop(pot) && pot.AttachedFireIsBurning()){
+                var amount=held.amount;
+                int loads=held.loads;
                 held.Empty();
-                pot.StartMeltingSnow(pot.m_WaterCapacity);
-                LoggerInstance.Msg($"VR snow scoop on {gear.name} using native volume");
+                if(amount>WaterMeasure.Zero)pot.StartMeltingSnow(amount);
+                LoggerInstance.Msg($"VR snow scoop on {gear.name} strokes={loads} amount={amount}");
             }
             return true;
         }
@@ -922,12 +1255,28 @@ public sealed partial class CoreMod
             int nearby=NearHearth(from,.65f);
             for(int i=0;i<nearby;i++){
                 var hit=hearthHits[i];
+#if !WINTERMUTE
                 var host=hit?hit.GetComponentInParent<FireplaceInteraction>():null;
+#else
+            var host=hit?WintermuteFire.Resolve(hit.gameObject):null;
+#endif
+#if !WINTERMUTE
                 if(!host || !host.Fire || FireDoor(host) is not {} opening || !opening.Clear)continue;
+#else
+                if(!host || FireDoor(host) is not {} opening || !opening.Clear)continue;
+#endif
                 var inside=opening.Centre+opening.Normal*Mathf.Min(.10f,opening.Depth*.5f);
                 if(!opening.Inside(bounds.ClosestPoint(inside)))continue;
+#if !WINTERMUTE
                 bool fuel=host.Fire.CanFeedFire() && host.Fire.StartedByPlayer();
+#else
+                bool fuel=host.CanFeedFire() && host.StartedByPlayer();
+#endif
+#if !WINTERMUTE
                 bool tinder=gear.m_FuelSourceItem.m_IsTinder && !host.Fire.IsBurning() && !host.Fire.IsEmbers();
+#else
+                bool tinder=gear.m_FuelSourceItem.m_IsTinder && !host.IsBurning() && !host.IsEmbers();
+#endif
                 if(!fuel && !tinder)continue;
                 ReleasePhysicalGrab(hand,false);
                 if(gear && !gear.m_InPlayerInventory){
@@ -949,7 +1298,11 @@ public sealed partial class CoreMod
         var start=InterfaceManager.GetPanel<Panel_FireStart>();
         var skill=GameManager.GetSkillFireStarting();
         if(!start || start.IsEnabled() || !skill || !skill.TinderRequired() || host.TooWindyToStart() ||
+#if !WINTERMUTE
             !Panel_FireStart.FilterItemTinder(gear) || gear.m_ResearchItem)return;
+#else
+            !start.FilterItemTinder(gear) || gear.m_ResearchItem)return;
+#endif
         // Move only the loose, accepted tinder. No fuel, roll or consumption
         // is performed here. Cancel leaves it in the native inventory.
         int id=gear.GetInstanceID();
@@ -957,7 +1310,11 @@ public sealed partial class CoreMod
         if(!pm.ProcessPickupItemInteraction(gear,false,true,true))return;
         RemoveReleasedGearGuard(id,true);
         tinderType=key;tinderSource=host;tinderLimit=Time.unscaledTime+1.25f;
+#if !WINTERMUTE
         host.AttemptToStartFire(0,null);
+#else
+        pm.PlayerAttemptToStartFire(WintermuteFire.Owner(host),0f);
+#endif
     }
 
     private void PreselectTinder(){
@@ -1001,8 +1358,16 @@ public sealed partial class CoreMod
                     var near=NearHearth(part,.55f);
                     for(int h=0;h<near;h++){
                         var hit=hearthHits[h];
+#if !WINTERMUTE
                         var stove=hit?hit.GetComponentInParent<FireplaceInteraction>():null;
+#else
+            var stove=hit?WintermuteFire.Resolve(hit.gameObject):null;
+#endif
+#if !WINTERMUTE
                         if(!stove || !stove.Fire || !stove.Fire.CanFeedFire() || FireDoor(stove) is not {} opening || !opening.Clear)continue;
+#else
+                        if(!stove || !stove.CanFeedFire() || FireDoor(stove) is not {} opening || !opening.Clear)continue;
+#endif
                         var shifted=fuelBounds;shifted.center+=part-to;
                         var inside=opening.Centre+opening.Normal*Mathf.Min(.10f,opening.Depth*.5f);
                         if(opening.Inside(shifted.ClosestPoint(inside))){host=stove;break;}
@@ -1026,7 +1391,11 @@ public sealed partial class CoreMod
 
     private void FeedOne(PlayerManager pm,FireplaceInteraction host,GearItem gear){
         var feed=InterfaceManager.GetPanel<Panel_FeedFire>();
+#if !WINTERMUTE
         if(!feed || feed.IsEnabled() || !host.Fire.StartedByPlayer() || host.Fire.FireShouldBlowOutFromWind() || feed.m_ResearchItemToBurn)return;
+#else
+        if(!feed || feed.IsEnabled() || !host.StartedByPlayer() || host.FireShouldBlowOutFromWind() || feed.m_ResearchItemToBurn)return;
+#endif
         feed.SetFireplaceInteraction(host);
         if(!feed.FilterItemFuelSource(gear.gameObject))return;
         var key=gear.name;var stack=gear.m_StackableItem!=null;
@@ -1043,7 +1412,9 @@ public sealed partial class CoreMod
         if(_physicalItemInfoPendingReleaseGearId==releasedId)ClearPendingPhysicalItemInfoRelease();
         RemoveReleasedGearGuard(releasedId,true);
         if(inventory.GetNumGearWithName(key)<=before)return;
+#if !WINTERMUTE
         feed.m_OnDoneFeedingFire=null;
+#endif
         feed.Enable(true);
         var list=feed.m_FuelSourcesList;
         if(list==null || !feed.IsEnabled())return;
@@ -1059,7 +1430,7 @@ public sealed partial class CoreMod
         if(feed.IsEnabled() && !feed.m_ResearchItemToBurn)feed.OnDone();
     }
 
-    private void LiftReadyMeal(PhysicalHandGrabState hand, Transform anchor, CookingPotItem pot, Vector3 palm)
+    private void LiftPlateFood(PhysicalHandGrabState hand, Transform anchor, CookingPotItem pot, Vector3 palm)
     {
         var inv=GameManager.GetInventoryComponent();
         if(!inv || hand.HeldItem || !pot.m_GearItemBeingCooked)return;
@@ -1084,7 +1455,9 @@ public sealed partial class CoreMod
         var loose=cooked.Drop(1,playSound:false,stickToFeet:false,force:false);
         if(!loose || loose.m_InPlayerInventory)return;
         loose.gameObject.SetActive(true);
+#if !WINTERMUTE
         loose.InitializeInteraction();
+#endif
         loose.ToggleColliders(true);
         NormalizeVrWorldGearScale(loose);
         NormalizeVrWorldGearColliders(loose);
@@ -1097,29 +1470,70 @@ public sealed partial class CoreMod
     {
         var palm=ReceivingPalm(hand)??anchor.position;
         int n=NearHearth(palm,.25f);
+        // Select the nearest eligible plate rather than the physics query's
+        // arbitrary order. A bare steak stays with the game's invisible holder.
+        int first=-1;
+        float score=float.PositiveInfinity;
         for(int i=0;i<n;i++){
             var hit=hearthHits[i];if(!hit)continue;
             var slot=hit.GetComponentInParent<CookingSlot>();
+            var placed=slot?.m_GearPlacePoint?.GetPlacedGear();
+            if(!slot || !slot.isActiveAndEnabled || !placed || !placed.m_CookingPotItem ||
+               placed.m_InPlayerInventory || IsGearOwnedByEitherVrHand(placed) ||
+               #if !WINTERMUTE
+               !BurnerBounds(slot,placed,out var shape))continue;
+#else
+               !TryGetGearWorldVisualBounds(placed,out var shape))continue;
+#endif
+            float gap=shape.SqrDistance(palm);
+            if(gap>.074f*.074f)continue;
+            float rank=gap+.0225f*(shape.center-palm).sqrMagnitude;
+            if(rank<score){first=i;score=rank;}
+            if(!handTrial)break;
+        }
+        if(first<0)return false;
+        {
+            var slot=hearthHits[first].GetComponentInParent<CookingSlot>();
             var place=slot?.m_GearPlacePoint;
-            if(!place || !slot.isActiveAndEnabled)continue;
+            if(!place || !slot.isActiveAndEnabled)return false;
             var gear=place.GetPlacedGear();
-            if(!gear || !gear.m_CookingPotItem || gear.m_InPlayerInventory || IsGearOwnedByEitherVrHand(gear))continue;
-            if(!TryGetGearWorldVisualBounds(gear,out var bounds) || bounds.SqrDistance(palm)>.042f*.042f)continue;
+            if(!gear || !gear.m_CookingPotItem || gear.m_InPlayerInventory || IsGearOwnedByEitherVrHand(gear))return false;
+#if !WINTERMUTE
+            if(!BurnerBounds(slot,gear,out var bounds) || bounds.SqrDistance(palm)>.074f*.074f)return false;
+#else
+            if(!TryGetGearWorldVisualBounds(gear,out var bounds) || bounds.SqrDistance(palm)>.042f*.042f)return false;
+#endif
+            if(handTrial && TryLiftUpperVessel(hand,anchor,palm,gear,n))return true;
             var pot=gear.m_CookingPotItem;
             if(pot.IsBeingPlaced() || pot.m_IsBeingInspected || place.GetPlacedGear()!=gear)return true;
             bool ready=pot.GetCookingState()==CookingPotItem.CookingState.Ready;
             if(pot.IsDummyPot()){
                 // A bare steak sits in a native invisible holder. Never put that
                 // holder into a hand, never create a second steak.
-                if(ready && pot.m_GearItemBeingCooked)
-                    LiftReadyMeal(hand,anchor,pot,palm);
+                bool canTake=ready;
+#if !WINTERMUTE
+                if(handTrial && !viewOnly){
+                    if(mealPress==Time.frameCount || _inspectModeActive)return true;
+                    // Independent food on a plate. Leave the inspection on
+                    // trigger and use the game's own Take path for Grip.
+                    var food=pot.m_GearItemBeingCooked;
+                    if(!food || !food.m_FoodItem || food.m_CantDropItem || food.m_InPlayerInventory ||
+                       IsGearOwnedByEitherVrHand(food))return true;
+                    canTake|=pot.IsCookingSomething() && pot.CanPickupItemWhileCooking();
+                    if(canTake)mealPress=Time.frameCount;
+                }else if(!ready && pot.IsCookingSomething() && mealPress!=Time.frameCount){
+                    mealPress=Time.frameCount;
+                    pot.PerformInteraction();
+                }
+#endif
+                if(canTake && pot.m_GearItemBeingCooked)LiftPlateFood(hand,anchor,pot,palm);
                 return true;
             }
             // Let TLD own unfinished recipes and the decision to discard them.
             // A ready vessel stays the very same object, quantities included.
             if(!ready && (pot.IsCookingSomething() || pot.m_GearItemBeingCooked ||
-                pot.m_LitersWaterBeingBoiled>Il2CppTLD.IntBackedUnit.ItemLiquidVolume.Zero ||
-                pot.m_LitersSnowBeingMelted>Il2CppTLD.IntBackedUnit.ItemLiquidVolume.Zero))return true;
+                pot.m_LitersWaterBeingBoiled>WaterMeasure.Zero ||
+                pot.m_LitersSnowBeingMelted>WaterMeasure.Zero))return true;
             // Keep the installed native cookware, not a second inventory unit.
             bool interactive=gear.CanInteract, disabled=gear.NonInteractive;
             var pos=gear.transform.position;var rot=gear.transform.rotation;
@@ -1137,11 +1551,40 @@ public sealed partial class CoreMod
             }
             return true;
         }
-        return false;
+    }
+
+    private bool TryLiftUpperVessel(PhysicalHandGrabState hand, Transform anchor, Vector3 palm,GearItem lower,int count)
+    {
+        if(lower.m_CookingPotItem.IsDummyPot())return false;
+        GearItem best=null;
+        Vector3 contact=default;
+        float distance=.052f*.052f;
+        for(int i=0;i<count;i++){
+            var hit=hearthHits[i];if(!hit)continue;
+            var top=hit.GetComponentInParent<GearItem>();
+            if(!top || top==lower || top==best || !top.m_CookingPotItem || top.IsAttachedToPlacePoint() ||
+               top.m_CookingPotItem.IsAttachedToGearPlacePoint() || top.m_InPlayerInventory ||
+               top.IsInsideContainer() || top.m_LockedInContainer || top.m_CantDropItem ||
+               top.IsDummy() || top.m_CookingPotItem.IsDummyPot() || top.m_CookingPotItem.m_IsBeingInspected ||
+               top.m_CookingPotItem.IsCookingSomething() || IsGearOwnedByEitherVrHand(top))continue;
+            var d=top.transform.position-lower.transform.position;
+            if(d.y<.003f || d.y>.27f || d.x*d.x+d.z*d.z>.115f*.115f ||
+               anchor.position.y<top.transform.position.y+.01f ||
+               !TryGetGearWorldVisualBounds(top,out var bounds))continue;
+            float score=bounds.SqrDistance(palm)+.12f*bounds.SqrDistance(anchor.position);
+            if(score>distance || bounds.SqrDistance(anchor.position)>.075f*.075f)continue;
+            best=top;contact=bounds.ClosestPoint(palm);distance=score;
+        }
+        if(!best || best.NonInteractive || !best.AllowedInInventory() || LongReachBlocked(anchor.position,best.transform))return false;
+#if !WINTERMUTE
+        if(!best.CanInteract)best.InitializeInteraction();
+#endif
+        if(!best.CanInteract)return true;
+        BeginPhysicalGrabAt(hand,anchor,best,false,true,contact);
+        return true;
     }
 
     private bool TryEmberGrip(PhysicalHandGrabState hand,Transform anchor,MotionButtonState grip){
-        TickGrateSettle();
         if(KeepDoorGrip(hand,anchor,grip))return true;
         if(pulling==null && !grip.PressedThisFrame)return false;
         if(pulling!=null && Time.unscaledTime>pullUntil)pulling=null;
@@ -1150,9 +1593,16 @@ public sealed partial class CoreMod
         if(!grip.Held || HandOwnsItem(hand) || !pm || pm.m_ItemInHands || pm.GetControlMode()!=PlayerControlMode.Normal ||
             pm.IsActionInProgress || IsModalWorldInteractionUiActive() || !anchor){pulling=null;return false;}
         if(pulling==null){
+            #if !WINTERMUTE
+            if(LiftStunned(hand,anchor,pm))return true;
+#endif
             if(TryLiftCookware(hand,anchor) || TouchGrate(hand,anchor.position))return true;
             torchSource=AtFlame(ReceivingPalm(hand)??anchor.position,.14f,true)??AtFlame(anchor.position,.14f,true);
+#if !WINTERMUTE
             if(!torchSource || !torchSource.Fire.CanTakeTorch())return false;
+#else
+            if(!torchSource || !torchSource.CanTakeTorch())return false;
+#endif
             var palm=ReceivingPalm(hand)??anchor.position;
             var nearby=NearHearth(palm,.105f);
             for(int i=0;i<nearby;i++){
@@ -1166,7 +1616,11 @@ public sealed partial class CoreMod
             PulseControllerHaptics(hand.Right,.20f,.044f);
             return true;
         }
+#if !WINTERMUTE
         if(!torchSource || !torchSource.Fire || FireDoor(torchSource)?.Clear==false || !torchSource.Fire.CanTakeTorch() || Time.unscaledTime>pullUntil){
+#else
+        if(!torchSource || FireDoor(torchSource)?.Clear==false || !torchSource.CanTakeTorch() || Time.unscaledTime>pullUntil){
+#endif
             pulling=null;return false;
         }
         if((anchor.position-pullFrom).sqrMagnitude>=.16f*.16f && !AtFlame(anchor.position,.10f,true)){
@@ -1189,9 +1643,10 @@ public sealed partial class CoreMod
         return target;
     }
     private void ForgetFire(){
+        CancelGrate();
         tinderType=null;tinderSource=null;
         ClearSnow();
         foreach(var f in flights)f.Item=null;
-        pulling=litOwner=grateHand=null;torchSource=null;grate=heldGrate=null;
+        pulling=litOwner=null;torchSource=null;grate=null;
     }
 }

@@ -33,7 +33,11 @@ public sealed partial class CoreMod
             var gear = binding.Gear;
             var source = gear.GetComponentsInChildren<MeshFilter>(true)
                 .FirstOrDefault(f => f.sharedMesh?.name == "OBJ_WoodMatches_LOD0" && f.sharedMesh.vertexCount == 194);
+#if !WINTERMUTE
             var prefab = GameManager.GetVpFPSCamera()?.GetWeaponFromItemData(gear.GetFPSItem())?.m_FirstPersonWeaponLeftHandPrefab;
+#else
+        var prefab=GameManager.GetVpFPSCamera()?.GetWeaponFromID(gear.GetFPSMeshID())?.m_FirstPersonWeaponLeftHandPrefab;
+#endif
             if (!source || prefab?.name != "FPH_Matchbox") return;
             var sleeve = prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true)
                 .FirstOrDefault(m => m.sharedMesh?.name == "Matches");

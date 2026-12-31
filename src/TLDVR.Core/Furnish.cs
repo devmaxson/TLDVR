@@ -1,3 +1,4 @@
+#if !WINTERMUTE
 using Il2Cpp;
 using UnityEngine.Rendering;
 using UnityEngine;
@@ -266,3 +267,4 @@ public sealed partial class CoreMod
         }
     }
 }
+#endif

@@ -34,6 +34,11 @@ internal static class WristStatusLayout
     internal const float HealthBox = GroupWidth * 1.20f;
     internal const float HealthX = CentreX + .0024f;
     internal const float SprintY = Bottom - Small * .5f - Gap - .002f;
+    // Place time to the left of the two needs columns, in the same
+    // calibrated plane. Opening the watch never shifts the other marks.
+    internal const float ClockBox = .038f;
+    internal const float ClockX = NeedsX - GroupHeight / 2 - Gap * .65f - ClockBox / 2;
+    internal const float ClockY = WindY;
     internal const float Reach = .069f;
     internal const float Standoff = .011f;
 
@@ -47,9 +52,9 @@ internal static class WristStatusLayout
     // lost tracking never leaves a readable projection on the far surface.
     internal static float Opacity(float previous, float facing, float inView, float dt)
     {
-        if(!float.IsFinite(facing+inView+dt+previous) || facing<=.20f || inView<=0f)return 0f;
-        float target=Smooth(facing,.27f,.64f)*Smooth(inView,.743145f,.951057f);
-        float step=Math.Clamp(dt,0f,.1f) / (target<previous?.16f:.12f);
+        if(!float.IsFinite(facing+inView+dt+previous) || facing<=.36f || inView<=0f)return 0f;
+        float target=Smooth(facing,.38f,.71f)*Smooth(inView,.743145f,.951057f);
+        float step=Math.Clamp(dt,0f,.1f) / (target<previous?.085f:.12f);
         return previous+Math.Clamp(target-previous,-step,step);
     }
 }

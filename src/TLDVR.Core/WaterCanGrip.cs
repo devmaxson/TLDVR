@@ -18,6 +18,9 @@ public sealed partial class CoreMod
     private void FitBodyWaterThumb(int side,MotionHandVisual hand)
     {
         var can=WaterCanBinding(hand);
+#if !WINTERMUTE
+        can??=AnimalBinding(hand);
+#endif
         if(can?.WaterThumb is not {} target || !target)return;
         var basis=hand.PoseRenderer.transform;
         var up=basis.TransformDirection(can.HandRotation*Vector3.up).normalized;

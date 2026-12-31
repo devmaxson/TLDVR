@@ -1,7 +1,9 @@
 using Il2Cpp;
 using UnityEngine;
+#if !WINTERMUTE
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
+#endif
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using TLDVR.FullBodyTrial;
 using Object=UnityEngine.Object;
@@ -115,6 +117,7 @@ public sealed partial class CoreMod
     private void ClearTitleExtras()
     {
         StopTitleAudio();
+#if !WINTERMUTE
         try
         {
             if(titleSource!=null && titleSource.IsValid())
@@ -125,18 +128,28 @@ public sealed partial class CoreMod
         }
         catch(Exception e){LoggerInstance.Warning("VR-TITLE hand release "+e.Message);}
         titleSource=default;
+#endif
+#if WINTERMUTE
+        legacyHandLookup=false;
+#endif
         titleHands[0]=titleHands[1]=null;
         _hadTitleHands=_titleOutside=_titleHandFault=_titleAudioFault=_titleHit=false;
         _edgeAmount=0;_veil=null;_veilRenderer=null;
     }
 
+#if !WINTERMUTE
     private AsyncOperationHandle<GameObject> titleSource;
+#endif
+#if WINTERMUTE
+    private bool legacyHandLookup;
+#endif
     readonly GameObject[] titleHands=new GameObject[2];
     readonly Vector3[] fingerTip=new Vector3[2];
     private void TickTitleHands()
     {
         if(!_hadTitleHands)
         {
+#if !WINTERMUTE
             if(titleSource==null || !titleSource.IsValid())
             {
                 titleSource=Addressables.LoadAssetAsync<GameObject>("Assets/ArtAssets/Characters/FP_Rig/Clothes/Hands/FPH_BareHands_M.prefab");
@@ -144,6 +157,23 @@ public sealed partial class CoreMod
             }
             if(!titleSource.IsDone)return;
             FitTitleHands(titleSource.Result);
+#else
+            // Use only an already loaded matching bundle from this process.
+            // If absent the menu ray remains usable without the cosmetic rig.
+            if(!legacyHandLookup){
+                legacyHandLookup=true;
+                var all=AssetBundle.GetAllLoadedAssetBundles().Cast<Il2CppSystem.Collections.IEnumerable>().GetEnumerator();
+                while(all.MoveNext()){
+                    var bundle=all.Current.TryCast<AssetBundle>();
+                    if(!bundle || bundle.isStreamedSceneAssetBundle)continue;
+                    var path=bundle.GetAllAssetNames().FirstOrDefault(n=>n.EndsWith("/fph_barehands_m.prefab",StringComparison.OrdinalIgnoreCase));
+                    if(path==null)continue;
+                    var prefab=bundle.LoadAsset(path)?.TryCast<GameObject>();
+                    if(prefab){FitTitleHands(prefab);break;}
+                }
+            }
+            if(!titleHands[0] || !titleHands[1])return;
+#endif
             _hadTitleHands=true;
         }
         for(int i=0;i<2;++i)
@@ -181,11 +211,7 @@ public sealed partial class CoreMod
                 t.SetParent(parent,false);
                 t.localPosition=original.localPosition;t.localRotation=original.localRotation;t.localScale=original.localScale;
                 nodes.Add(original.GetInstanceID(),t);
-                bool index=t.name.Contains("HandIndex");
-                if(TryGetHandPoseRotation(t.name,MotionHandPoseKind.Fist,false,out var curl))
-                    t.localRotation*=Quaternion.Slerp(Quaternion.identity,curl,index?.04f:.40f);
-                if(TryGetHandPoseRotation(t.name,MotionHandPoseKind.Thumb,false,out var thumb))
-                    t.localRotation*=Quaternion.Slerp(Quaternion.identity,thumb,.125f);
+                // Start at the prefab's native rest angles, as in P5NeutralHandSource.
                 for(int j=0;j<original.childCount;j++)Copy(original.GetChild(j),t);
             }
             Copy(prefab.transform,graph.transform);
@@ -247,30 +273,43 @@ public sealed partial class CoreMod
                 var go=titleHands[i]=TitleObject(i==0?"TLDVR-Menu-Left":"TLDVR-Menu-Right");
                 var draw=go.AddComponent<SkinnedMeshRenderer>();draw.sharedMaterials=materials;
                 var baseNormals=side.normals.ToArray();
-                Vector3[] Delta(int group){
-                    var changes=new List<(Transform,Quaternion)>();
+                Vector3[][] Delta(int group){
+                    // Bake the same joint rotations and 1/24 intervals as gameplay.
+                    // Only the reachable part of the unarmed curve is needed here.
+                    float max=group==0?.62f:group==1?P5MaximumTriggerPose:.20f;
+                    int steps=Mathf.CeilToInt(max*MotionHandPoseSampleCount);
+                    var frames=new Vector3[steps+1][];
+                    frames[0]=new Vector3[v.Length];
+                    var changes=new List<(Transform bone,Quaternion rest,Quaternion curl)>();
                     foreach(var joint in nodes.Values){
                         int part=joint.name.Contains("HandIndex")?1:joint.name.Contains("Thumb")?2:0;
                         if(part!=group)continue;
                         var kind=group==2?MotionHandPoseKind.Thumb:MotionHandPoseKind.Fist;
-                        if(!TryGetHandPoseRotation(joint.name,kind,false,out var amount))continue;
-                        changes.Add((joint,joint.localRotation));
-                        float neutral=group==0?.40f:group==1?.04f:.125f;
-                        joint.localRotation*=Quaternion.Inverse(Quaternion.Slerp(Quaternion.identity,amount,neutral))*amount;
+                        if(TryGetHandPoseRotation(joint.name,kind,false,out var amount))
+                            changes.Add((joint,joint.localRotation,amount));
                     }
-                    temp.BakeMesh(mesh);
-                    var sample=mesh.vertices.ToArray();
-                    var normals=mesh.normals.ToArray();
-                    var delta=new Vector3[v.Length];
-                    var deltaNormals=new Vector3[v.Length];
-                    for(int j=0;j<verts.Length;j++)if(keep[j])
-                    {
-                        delta[j]=Local(temp.transform.TransformPoint(sample[j]))-v[j];
-                        deltaNormals[j]=palm.InverseTransformDirection(temp.transform.TransformDirection(normals[j])).normalized-baseNormals[j];
+                    var toWorld=temp.transform.localToWorldMatrix;
+                    var pivot=palm.position;
+                    var inverse=Quaternion.Inverse(palm.rotation);
+                    var directions=inverse*temp.transform.rotation;
+                    string shape=$"TLDVR.HubFinger{group}";
+                    for(int step=1;step<=steps;step++){
+                        float value=(float)step/MotionHandPoseSampleCount;
+                        foreach(var (bone,rest,curl) in changes)
+                            bone.localRotation=rest*Quaternion.Slerp(Quaternion.identity,curl,value);
+                        temp.BakeMesh(mesh);
+                        var sample=mesh.vertices.ToArray();
+                        var normals=mesh.normals.ToArray();
+                        var delta=frames[step]=new Vector3[v.Length];
+                        var deltaNormals=new Vector3[v.Length];
+                        for(int j=0;j<verts.Length;j++)if(keep[j]){
+                            delta[j]=inverse*(toWorld.MultiplyPoint3x4(sample[j])-pivot)*scale-v[j];
+                            deltaNormals[j]=(directions*normals[j]).normalized-baseNormals[j];
+                        }
+                        AddMotionHandSingleBlendShape(side,shape,delta,deltaNormals,value*100f);
                     }
-                    foreach(var (bone,q) in changes)bone.localRotation=q;
-                    AddMotionHandSingleBlendShape(side,$"TLDVR.HubFinger{group}",delta,deltaNormals);
-                    return delta;
+                    foreach(var (bone,rest,_) in changes)bone.localRotation=rest;
+                    return frames;
                 }
                 var finger=new HubFingers{Draw=draw,Open=v,Grip=Delta(0),Index=Delta(1),Thumb=Delta(2)};
                 side.bindposes=new Il2CppStructArray<Matrix4x4>(new[]{Matrix4x4.identity});

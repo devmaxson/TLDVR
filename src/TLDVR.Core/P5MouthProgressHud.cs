@@ -53,7 +53,7 @@ public sealed partial class CoreMod
                 return true;
             }
         }catch{}
-        mealPanel=null;mealCallback=IntPtr.Zero;
+        mealPanel=null;mealCallback=IntPtr.Zero;windingTreatment=IntPtr.Zero;
         return false;
     }
     private bool TryCancelMeal()
@@ -168,6 +168,18 @@ public sealed partial class CoreMod
     private P5HudText mealCancel;
     private Texture2D mealCancelDisc;
     private readonly List<P5HudWidgetLease> _p5MouthCancelWidgets=new();
+    // The head-relative reading plane is shared by the three held food actions.
+    private const float HeldFoodProgressWidth=.138f;
+    private static Vector3 HeldFoodProgressPoint(Transform head)=>head.TransformPoint(new Vector3(0f,0f,.80f));
+
+    private bool HeldTinOnMealPanel()
+    {
+        if(pendingTin is not {Research:false,OpeningFinished:false} tin || !tin.Tin ||
+           !mealPanel || !mealPanel.IsEnabled() || iceProgress?.Root?.activeInHierarchy==true)return false;
+        var player=GameManager.GetPlayerManagerComponent();
+        return player && player.m_FoodItemOpened==tin.Tin && mealPanel.m_handler?.Pointer==mealCallback;
+    }
+
     private bool HasP5SpatialMouthProgress()=>MealInWorld;
     private void ClearP5MouthProgressHud()
     {
@@ -257,7 +269,16 @@ public sealed partial class CoreMod
         UpdateP5NoticeBodyFrame(head);
         var facing=_p5NoticeBodyRotation;
         var position=_p5NoticeBodyOrigin+facing*new Vector3(0,-.215f,1.10f);
-        const float width=.133f;
+        float width=.133f;
+        // The native treatment panel owns the progress and its artwork.
+        var treating=GameManager.GetPlayerManagerComponent()?.m_FirstAidItemUsed;
+        if(!inMenu && (treating || (_p5MouthHand!=null && !_p5MouthMedical) || HeldTinOnMealPanel())){
+            // Keep the same angular size as the closer display and centre
+            // the progress indicator independently of the held object.
+            facing=head.rotation;
+            position=HeldFoodProgressPoint(head);
+            width=HeldFoodProgressWidth;
+        }
         if(!inMenu)PositionP5NativePiece(_p5NativeMouthProgressPiece,position,facing,width,true);
         bool showCancel=mealPanel.CanUserCancelAction() && _p5MouthHand==null;
         if(inMenu && showCancel && PlaceInventoryCancelButton())showCancel=false;

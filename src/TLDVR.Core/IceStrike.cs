@@ -50,7 +50,11 @@ public sealed partial class CoreMod
         }
         public void StopSound(){
             if(sound==0)return;
+#if !WINTERMUTE
             try{GameAudioManager.StopPlayingID(ref sound,48);}
+#else
+            try{AkSoundEngine.StopPlayingID(sound,48);}
+#endif
             catch{failedSound=true;}finally{sound=0;}
         }
         public void Close(bool playOut=false){
@@ -191,11 +195,19 @@ public sealed partial class CoreMod
         }
         if(!s.Armed || s.Top-point.y<.095f || prev.y-point.y<.48f*dt)return;
         if(gear.name=="GEAR_Hacksaw")return;
+#if !WINTERMUTE
         var holes=IceFishingHole.s_IceFishingHoles;
+#else
+        var holes=IceFishingHole.m_IceFishingHoles;
+#endif
         if(holes==null)return;
         for(int i=0;i<holes.Count;i++){
             var h=holes[i];
+#if !WINTERMUTE
             if(!h || !h.isActiveAndEnabled || h.IsFishingInProgress || h.m_FrozenPercent<=0 || h.m_ActiveTipup)continue;
+#else
+            if(!h || !h.isActiveAndEnabled || h.IsFishingInProgress() || h.GetNormalizedFrozen()<=0f)continue;
+#endif
             var at=h.transform.position;
             if(s.Top<at.y+.17f || prev.y<at.y-.04f || point.y>at.y+.072f)continue;
             var hit=Vector3.Lerp(prev,point,Mathf.InverseLerp(prev.y,point.y,at.y));
@@ -220,9 +232,17 @@ public sealed partial class CoreMod
         if(iceBorrowed is {} b){
             if(b.View && (!panel || !pm || !panel.IsClearingIce() || !b.Owns(b.Clock) ||
                           !b.Tool || !b.Hole || !HoldsWoodChopGrip(b.Hand) || current!=b.Scene)){
+#if !WINTERMUTE
                 if(b.Hole && current==b.Scene)LoggerInstance.Msg($"VR ice end strikes={b.Count}/{b.Required} frozen={b.Hole.m_FrozenPercent} normalized={b.Hole.NormalizedFrozen} grace={b.Hole.m_MinutesBeforeFreezingStartsAfterClearing}");
+#else
+            if(b.Hole && current==b.Scene)LoggerInstance.Msg($"VR ice end strikes={b.Count}/{b.Required} normalized={b.Hole.NormalizedFrozen}");
+#endif
             bool cancel=current==b.Scene && panel && panel.IsClearingIce() && b.Owns(b.Clock);
+#if !WINTERMUTE
                 bool tail=!cancel && current==b.Scene && b.Count==b.Required && b.Hole && b.Hole.m_FrozenPercent==0;
+#else
+            bool tail=!cancel && current==b.Scene && b.Count==b.Required && b.Hole && b.Hole.GetNormalizedFrozen()<=0f;
+#endif
                 if(tail){iceTail?.StopSound();iceTail=b;}
                 b.Close(tail);
                 if(cancel && b.Clock.CanUserCancelAction())b.Clock.MarkForCancel();
@@ -239,13 +259,29 @@ public sealed partial class CoreMod
         var a=iceHit;iceHit=null;
         if(!pm || !panel || current!=a.Scene || Time.frameCount-a.Frame>1 || !CanWoodChop(a.Hand) ||
            !a.Tool || a.Hand.HeldItem!=a.Tool || !(a.Tool.CurrentHP>0f) || !a.Hole || !a.Hole.isActiveAndEnabled ||
+#if !WINTERMUTE
            a.Hole.m_ActiveTipup || a.Hole.IsFishingInProgress || a.Hole.m_FrozenPercent<=0 ||
+#else
+            a.Hole.IsFishingInProgress() || a.Hole.GetNormalizedFrozen()<=0f ||
+#endif
            pm.GetControlMode()!=PlayerControlMode.Normal || pm.IsActionInProgress || IsModalWorldInteractionUiActive())return;
         var anchor=a.Hand.Right?_rightControllerAnchor:_leftControllerAnchor;
         iceCooldown=Time.unscaledTime+.55f;
+#if !WINTERMUTE
         panel.InitializeFilteredUsableTools();
         var names=panel.m_FilteredUsableTools;
         if(!anchor || names==null || !names.Contains(a.Tool.name))return;
+#else
+        if(!anchor || panel.m_UsableToolItems==null)return;
+        var tools=panel.m_UsableToolItems;
+        bool listed=false;
+        for(int idx=0;idx<tools.Count;idx++)
+        {
+            var tool=tools[idx];
+            if(tool && tool.name==a.Tool.name){listed=true;break;}
+        }
+        if(!listed)return;
+#endif
         var swing=iceSwings[a.Hand.Right?1:0];
         if(!swing.Part)return;
         var item=a.Tool.transform;
@@ -262,14 +298,22 @@ public sealed partial class CoreMod
             if(!a.Tool.m_InPlayerInventory && !CommitHeldItemToInventory(a.Hand,a.Tool,anchor,false))return;
         if(!a.Tool || !a.Tool.m_InPlayerInventory)return;
         iceBorrowed=a;
+#if !WINTERMUTE
         a.Hole.PerformInteraction();
+#else
+            if(!pm.ProcessIceFishingHoleInteraction(a.Hole))return;
+#endif
         if(!panel.IsEnabled() || panel.m_IceFishingHole!=a.Hole || panel.IsClearingIce())return;
         // A better-condition duplicate in the pack must not be used by accident.
         var choices=panel.m_AvailableTools;
         for(int i=0;choices!=null && i<choices.Count;i++){
             if(!choices[i] || choices[i].name!=a.Tool.name)continue;
+#if !WINTERMUTE
             a.Minutes=a.Hole.NormalizedFrozen*a.Tool.m_IceFishingHoleClearItem.m_NumGameMinutesToClear*
                     (panel.m_IsBuildingHole?panel.m_BuildHoleMultiplier:1f);
+#else
+            a.Minutes=a.Hole.GetNormalizedFrozen()*a.Tool.m_IceFishingHoleClearItem.m_NumGameMinutesToClear;
+#endif
                 a.InitialFrozen=a.Hole.NormalizedFrozen;
                 a.InitialGrace=a.Hole.m_MinutesBeforeFreezingStartsAfterClearing;
                 a.Started=true;

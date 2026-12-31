@@ -138,7 +138,7 @@ public sealed partial class CoreMod
         _menuQuad.transform.localScale=new Vector3(width,height,1);
         _menuQuad.GetComponent<MeshRenderer>().sharedMaterial.mainTexture=next;
         EnsureMenuCursor(width,height);
-        if (_menuCursor) _menuCursor.transform.localScale=new Vector3(.0068f/width,.0068f/height,1f);
+        if (_menuCursor && !viewOnly) _menuCursor.transform.localScale=new Vector3(.0068f/width,.0068f/height,1f);
         RefreshTitleBindings();
     }
 

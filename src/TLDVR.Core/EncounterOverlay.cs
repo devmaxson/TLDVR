@@ -12,6 +12,7 @@ public sealed partial class CoreMod
     private CommandBuffer _encounterDraw;
     private Camera _encounterCamera;
     private readonly Dictionary<int,Material> _encounterInk = new();
+    private readonly Dictionary<int,Material> foodMeterInk = new();
     private readonly HashSet<int> _encounterSeen = new();
     private bool _encounterOverlayFault;
     private HandRadialCompositor _noticeMask;
@@ -82,7 +83,10 @@ public sealed partial class CoreMod
             foreach(var w in worldWarnings)if(w?.Root!=null && w.Root.activeInHierarchy){warnings=true;break;}
             // The target point and its text already have a surface-aligned NGUI panel.
             // Avoid a second character stencil pass for every frame that has a target.
-            if(!_struggleDisplayPlaced && !notices && !damage && !load && !warnings){
+            var foodMeter = (_p5MouthHand!=null && !_p5MouthMedical) || HeldTinOnMealPanel() ? _p5NativeMouthProgressPiece :
+                pendingTin is {Started:true,Research:false,OpeningFinished:false} ? iceProgress : null;
+            bool showFoodMeter=foodMeter?.Root && foodMeter.Root.activeInHierarchy;
+            if(!_struggleDisplayPlaced && !notices && !damage && !load && !warnings && !showFoodMeter){
                 _encounterDraw?.Clear();
                 return;
             }
@@ -120,6 +124,15 @@ public sealed partial class CoreMod
                     if(row?.Widgets!=null)
                         foreach(var widget in row.Widgets)DrawPrivateHudWidget(_damagePanel.gameObject,widget,true);
             PaintNotices();
+            // The held food and fingers can cover the centre in only one eye.
+            // The notice material requires a stencil footprint. The meter
+            // has its own materials and can draw over a hand in either eye.
+            if(showFoodMeter){
+                foreach(var widget in foodMeter.Widgets)
+                    DrawPrivateHudWidget(foodMeter.Root,widget,true,true);
+                foreach(var item in noticeBatch)_encounterDraw.DrawRenderer(item.source,item.ink,0,0);
+                noticeBatch.Clear();
+            }
         }
         catch (System.Exception ex)
         {
@@ -137,7 +150,7 @@ public sealed partial class CoreMod
     }
 
     private float noticeBrightness=1f;
-    private void DrawPrivateHudWidget(GameObject panel,Il2Cpp.UIWidget widget,bool font)
+    private void DrawPrivateHudWidget(GameObject panel,Il2Cpp.UIWidget widget,bool font,bool food=false)
     {
             if (widget==null || !widget.isActiveAndEnabled || widget.alpha<=.0001f) return;
             var draw=widget.drawCall;
@@ -148,18 +161,20 @@ public sealed partial class CoreMod
                 || !_encounterSeen.Add(renderer.GetInstanceID())) return;
             var atlas=renderer.sharedMaterial?.mainTexture;
             if (atlas==null) return;
-            if (!_encounterInk.TryGetValue(atlas.GetInstanceID(),out var ink))
+            var materials=food ? foodMeterInk : _encounterInk;
+            if (!materials.TryGetValue(atlas.GetInstanceID(),out var ink))
             {
                 var shader=Shader.Find("UI/Default");
                 if (shader==null || !shader.isSupported) throw new System.InvalidOperationException("No UI shader");
                 ink=new Material(shader) { hideFlags=HideFlags.HideAndDontSave, mainTexture=atlas };
-                _encounterInk.Add(atlas.GetInstanceID(),ink);
+                materials.Add(atlas.GetInstanceID(),ink);
                 // Outside Canvas, Unity does not initialise the alpha-only
                 // font sampler. Keep NGUI's vertex colours and outline.
                 if (font && widget.TryCast<Il2Cpp.UILabel>()!=null)
                     ink.SetVector("_TextureSampleAdd",new Vector4(1f,1f,1f,0f));
                 SetMaterialAlwaysOnTop(ink);
-                HandRadialCompositor.ExcludePlayer(ink);
+                if(food)ink.SetInt("_StencilComp",(int)CompareFunction.Always);
+                else HandRadialCompositor.ExcludePlayer(ink);
             }
             var tint=new Color(noticeBrightness,noticeBrightness,noticeBrightness,1f);
         if(ink.color!=tint)ink.color=tint;
@@ -185,6 +200,8 @@ public sealed partial class CoreMod
         noticeBatch.Clear();
         _noticeBody=null;_noticeOutfit=null;_noticeRig=null;
         _encounterInk.Clear();
+        foreach(var material in foodMeterInk.Values)if(material)UnityEngine.Object.Destroy(material);
+        foodMeterInk.Clear();
         _encounterSeen.Clear();
     }
 }

@@ -148,8 +148,12 @@ public sealed partial class CoreMod
     // The branch uses a trigger. The fallen limb has a long solid collider.
     private static bool HarvestWood(BreakDown wood)
     {
+#if !WINTERMUTE
         if(!wood || !wood.isActiveAndEnabled || !wood.IsEnabled || wood.EditModeDestroyOnly ||
            wood.m_CorpseRemoval || !wood.CanInteract) return false;
+#else
+        if(!wood || !wood.CanInteract)return false;
+#endif
         string key=wood.name;
         if(!key.StartsWith("INTERACTIVE_Branch",StringComparison.OrdinalIgnoreCase) &&
            !key.StartsWith("INTERACTIVE_Limb",StringComparison.OrdinalIgnoreCase))return false;

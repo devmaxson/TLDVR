@@ -23,7 +23,7 @@ public sealed partial class CoreMod
         var root=v.HandObject.transform;
         var wrist=v.NativePalmWrist;
         var x=v.NativePalmAcross;var y=v.NativePalmAlong;var z=v.NativePalmNormal;
-        var target=root.TransformPoint(wrist+x*.045f+y*(v.Right?.041f:.047f)+z*.087f);
+        var target=root.TransformPoint(wrist+x*.045f+y*(v.Right?.043f:.047f)+z*.087f);
         var pivot=c.position;
         var turn=Quaternion.FromToRotation(end.position-pivot,target-pivot);
         c.rotation=Quaternion.RotateTowards(Quaternion.identity,turn,34f)*c.rotation;
@@ -32,7 +32,7 @@ public sealed partial class CoreMod
         mid.rotation=Quaternion.RotateTowards(Quaternion.identity,adjust,24f)*mid.rotation;
         var tip=skin.StoneThumb[3];
         if(!tip)return;
-        var distal=root.TransformPoint(wrist+x*(.020f-.004f*blend)+y*(v.Right?.058f:.067f)+z*.113f);
+        var distal=root.TransformPoint(wrist+x*(.020f-.004f*blend)+y*(v.Right?.060f:.067f)+z*.113f);
         var bend=Quaternion.FromToRotation(tip.position-end.position,distal-end.position);
         end.rotation=Quaternion.RotateTowards(Quaternion.identity,bend,39f)*end.rotation;
     }
@@ -108,14 +108,14 @@ public sealed partial class CoreMod
         // and drawn hand surfaces. Only the fingers change during a draw.
         float length=palm.NativePalmLength;
         var centre=palm.NativePalmWrist +
-            (hand.Right ? (along*.762f-across*.025f)*length+normal*.06245f
+            (hand.Right ? (along*.786f-across*.025f)*length+normal*.06245f
                         : (along*.908f-across*.051f)*length+normal*.0642f);
         var face=hand.Right ? across*.6358f-along*.7384f+normal*.2248f
                             : across*.148f+along*.9365f-normal*.3178f;
         var up=hand.Right ? across*.5853f+along*.2714f-normal*.7641f
                           : across*.7768f-along*.309f-normal*.5488f;
-        // Back off the quarter turn six degrees, rolling the thumb edge toward the fingers.
-        rotation=tr.rotation*Quaternion.AngleAxis(84f,Vector3.Cross(along,across))*Quaternion.LookRotation(face,up);
+        // Roll the right thumb edge further toward the index. Keep the approved left seat.
+        rotation=tr.rotation*Quaternion.AngleAxis(hand.Right?77f:84f,Vector3.Cross(along,across))*Quaternion.LookRotation(face,up);
         position=tr.TransformPoint(centre)-rotation*Vector3.Scale(solid.center,scale);
         return true;
     }

@@ -15,6 +15,10 @@ public sealed partial class CoreMod
         public GameObject Root;
         public UILabel Label;
         public Color NativeColor=Color.white;
+        public UILabel.Effect SavedEffect;
+        public Color SavedColor;
+        public Vector2 SavedDistance;
+        public bool ScoopStyle;
         public UIWidget.Pivot NativePivot;
         public NGUIText.Alignment NativeAlignment;
     }
@@ -30,6 +34,8 @@ public sealed partial class CoreMod
         public Vector3 WorldPosition,WorldOrigin;
         public Quaternion WorldRotation;
         public float StartAlpha=1;
+        public bool Stored, Scoop;
+        public float LookDown;
     }
     private sealed class P5HudWidgetLease
     {
@@ -270,7 +276,11 @@ public UILabel Caption;
             if(location!=null)_harmony.Patch(location,postfix:new HarmonyMethod(typeof(CoreMod),nameof(P5NativeLocationRevealed)));
 var localReveal=AccessTools.Method(typeof(Panel_HUD),"ShowLocationReveal",new[]{typeof(string),typeof(string),typeof(bool)});
 if(localReveal!=null)_harmony.Patch(localReveal,postfix:new HarmonyMethod(typeof(CoreMod),nameof(P5NativeLocationRevealed)));
+#if !WINTERMUTE
             var gear=AccessTools.Method(typeof(GearMessage),"AddMessageToQueue",new[]{typeof(Panel_HUD),typeof(GearMessage.GearMessageInfo),typeof(bool)});
+#else
+            var gear=AccessTools.Method(typeof(GearMessage),"AddMessageToQueue",new[]{typeof(GearMessage.GearMessageInfo),typeof(bool)});
+#endif
             if(gear==null)throw new MissingMethodException("Installed GearMessage.AddMessageToQueue");
             _harmony.Patch(gear,postfix:new HarmonyMethod(typeof(CoreMod),nameof(P5NativeGearNoticeQueued)));
             _p5GearNoticeHookInstalled=true;
@@ -292,7 +302,13 @@ if(localReveal!=null)_harmony.Patch(localReveal,postfix:new HarmonyMethod(typeof
             owner.EnqueueP5Notice(new P5HudNotice{Text=text,Born=now,Duration=__0.m_DisplayTime>0?__0.m_DisplayTime:4f,StartAlpha=__0.m_StartAlpha,Priority=__0.m_Priority,Repeats=Math.Max(1,__0.m_Instances)});
         }catch{/* Optional presentation must never abort a native notification. */}
     }
+#if !WINTERMUTE
     private static void P5NativeGearNoticeQueued(GearMessage.GearMessageInfo __1,bool __2)
+#else
+    private static void P5NativeGearNoticeQueued(GearMessage.GearMessageInfo __0,bool __1)
+        => DisplayCampaignGearNotice(__0,__1);
+    private static void DisplayCampaignGearNotice(GearMessage.GearMessageInfo __1,bool __2)
+#endif
     {
         try{
             if(__1==null)return;
@@ -303,13 +319,13 @@ if(localReveal!=null)_harmony.Patch(localReveal,postfix:new HarmonyMethod(typeof
     }
     private static void P5NativeFadeNoticeQueued(string __0,float __1,bool __2)
     {try{Instance?.QueueP5SupplementalNotice(__0,__1,__2,null);}catch{}}
-    private void QueueP5SupplementalNotice(string text,float duration,bool priority,Color? color)
+    private void QueueP5SupplementalNotice(string text,float duration,bool priority,Color? color,bool stored=false)
     {
         if(!_sessionStarted||_p5SpatialHudFault||string.IsNullOrWhiteSpace(text))return;
         var now=Time.unscaledTime;
         var same=_p5Notices.LastOrDefault(n=>string.Equals(n.Text,text,StringComparison.OrdinalIgnoreCase)&&(n.ShownAt<0||now-n.ShownAt<n.Duration));
         if(same!=null)return;
-        var notice=new P5HudNotice{Text=text,Born=now,Duration=duration>0?duration:4f,
+        var notice=new P5HudNotice{Stored=stored,Text=text,Born=now,Duration=duration>0?duration:4f,
             StartAlpha=color.HasValue&&color.Value.a>0?color.Value.a:1f,NativeColor=color,Priority=priority?1:3,Repeats=1};
         EnqueueP5Notice(notice);
     }
@@ -443,9 +459,12 @@ if(localReveal!=null)_harmony.Patch(localReveal,postfix:new HarmonyMethod(typeof
     private bool restoreTimedScent;
     private void ClearP5SpatialHud()
     {
+        ClearWristTime();
         if (restoreTimedScent && _p5SpatialNativeHud && _p5SpatialNativeHud.m_ScentIndicator is { } scent)
             scent.m_AlwaysShowWhenAboveZero = false;
+#if !WINTERMUTE
         ClearFurnishPrompt();
+#endif
         restoreTimedScent = false;
         ReleaseWeightNotice();
         _consumeCancelSources.Clear();
@@ -472,8 +491,10 @@ if(localReveal!=null)_harmony.Patch(localReveal,postfix:new HarmonyMethod(typeof
         ClearPendingTin();
         ResetIceDisplay();
         ClearIceCatch();
+#if !WINTERMUTE
         ClearRadioLine();
         ClearRadioChoices();gazeMustLeave=false;
+#endif
         ClearP5MouthProgressHud();
         foreach(var message in _p5NativeMessageSources)DestroyP5NativePiece(message);
         _p5NativeMessageSources.Clear();
@@ -656,6 +677,16 @@ if(localReveal!=null)_harmony.Patch(localReveal,postfix:new HarmonyMethod(typeof
                 target.enabled=source.enabled;target.color=source.color;target.width=source.width;target.height=source.height;
                 var a=source.TryCast<UISprite>();var b=target.TryCast<UISprite>();
                 if(a!=null&&b!=null){b.spriteName=a.spriteName;b.fillAmount=a.fillAmount;b.invert=a.invert;b.flip=a.flip;
+                    if(piece==_p5NativeMouthProgressPiece && windingTreatment!=IntPtr.Zero &&
+                       mealCallback==windingTreatment && mealPanel && mealPanel.m_Slider &&
+                       mealPanel.m_Slider.foregroundWidget==source)
+                        b.fillAmount=Mathf.Lerp(WrapShare,1f,a.fillAmount);
+                    if(piece==iceProgress && piece.Name=="Harvest progress"){
+                        b.type=a.type;b.fillDirection=a.fillDirection;b.drawRegion=a.drawRegion;
+                        // The native partial whiteGlow sits above both ring sprites.
+                        // It looks like a second progress edge in the stereo copy.
+                        if(a.spriteName=="whiteGlow" && a.name=="Glow")b.enabled=false;
+                    }
                     if(useDuration && a.spriteName=="progressbar_horizontal1")FitHandTrack(b,a,true);
                     if(useDuration && a.spriteName=="progressbar_horizontal2")FitHandTrack(b,a,false);
                 }
@@ -712,8 +743,12 @@ if(localReveal!=null)_harmony.Patch(localReveal,postfix:new HarmonyMethod(typeof
             int id=bow.GetInstanceID(),owner=SafeInstanceId(_physicalBow.ArrowGear);
             if(arrowHudSource!=id || arrowHudOwner!=owner || Time.unscaledTime>=arrowHudNext){
                 arrowHudNext=Time.unscaledTime+.20f;arrowHudSource=id;arrowHudOwner=owner;
+#if !WINTERMUTE
                 var type=bow.SelectedArrow;
                 arrowHudText=type?bow.GetNumArrowsInInventory(type).ToString():null;
+#else
+                arrowHudText=bow.GetNumArrowsInInventory().ToString();
+#endif
             }
             if(arrowHudText!=null)arrowHudWidget=popup.m_LabelAmmoReserve;
         }catch{arrowHudText=null;arrowHudWidget=null;}
@@ -877,9 +912,15 @@ if(localReveal!=null)_harmony.Patch(localReveal,postfix:new HarmonyMethod(typeof
             // The HUD remains spatial throughout stock control locks and the
             // picker. Interaction, ammo and unrelated menu gates stay separate.
             bool spatial=_sessionStarted;
+#if !WINTERMUTE
             UpdateFurnishPrompt(native,head,spatial,modal);
+#endif
             var placer=spatial ? GameManager.GetPlayerManagerComponent() : null;
+#if !WINTERMUTE
             UpdateIcePreviewHints(HandRadialOwnsOverlay || (placer!=null && IsNativeSurvivalPlacement(placer) && (placementByHand || placer.m_ObjectToPlaceIceFishingHole!=null)));
+#else
+            UpdateIcePreviewHints(HandRadialOwnsOverlay || (placer!=null && IsNativeSurvivalPlacement(placer) && placementByHand));
+#endif
             bool showWrist=spatial && !HandRadialOwnsOverlay && (!modal || HasEncounterControl || _choiceShown);
             UpdateStruggleDisplay(native, head, modal);
             PlacePackMeter(native,head,gameplay);
@@ -924,6 +965,9 @@ if(localReveal!=null)_harmony.Patch(localReveal,postfix:new HarmonyMethod(typeof
                 _p5NativeSurvivalBorrowed=true;
             }else if(_p5NativeSurvivalBorrowed){foreach(var p in _p5NativeWristPieces)RestoreP5NativePiece(p);_p5NativeSurvivalBorrowed=false;}
             _p5NativeWristAnchor.SetActive(wristVisible);
+            bool wristReadable=wristVisible && _leftControllerTracked && _sessionFocused && !modal && !viewOnly;
+            ShowWristTime(wristReadable);
+            PaintWristOnCuff(wristReadable);
             if(_wristShelter!=null){
                 var mount=_p5NativeWristAnchor.transform;
                 var spot=mount.position+mount.rotation*new Vector3(WristStatusLayout.WindX,WristStatusLayout.WindY,0);
@@ -952,7 +996,7 @@ if(localReveal!=null)_harmony.Patch(localReveal,postfix:new HarmonyMethod(typeof
                     showAim=physicalAim || GaugeVisible(native.m_AimingStaminaBar);
                 }
             }
-            if(sprintPiece!=null)PositionSprint(sprintPiece,native,head,gameplay,ammoVisible && primary.Right);
+            if(sprintPiece!=null)PositionSprint(sprintPiece,native,head,gameplay && !wristReadable,ammoVisible && primary.Right);
             if(_p5NativeAimPiece!=null){
                 if(_p5NativeAimPiece.SourcePanel==null)BindP5NativeSourcePanel(_p5NativeAimPiece);
                 if(_p5NativeAimPiece.SourcePanel!=null)_p5NativeAimPiece.SourcePanel.alpha=0;
@@ -977,7 +1021,7 @@ if(localReveal!=null)_harmony.Patch(localReveal,postfix:new HarmonyMethod(typeof
                 }
                 // The six revolver rounds use slots 5-10, shifted toward
                 // the reserve. Centre only visible ammunition, also when mirrored.
-                
+
                 if(IsBowGear(primary.NativeEquippedItem))ReadQuiver(primary,ammo);
                 PositionP5NativePiece(_p5NativeAmmoPiece,position,upright,HandGaugeWidth,true,duration,IsBowGear(primary.NativeEquippedItem));
             if(_p5NativeAimPiece!=null){
@@ -1361,6 +1405,8 @@ if(glyphHeight>0&&lease.Renderer is Renderer glyphs){
         }
     }
 
+    private static float ScoopPitch(Transform head) =>
+        Mathf.Clamp(Mathf.Asin(Mathf.Clamp(-head.forward.y,-1f,1f))*Mathf.Rad2Deg-4f,0f,80f);
     private void UpdateP5Notices(Transform head,bool gameplay)
     {
         var now=Time.unscaledTime;
@@ -1377,19 +1423,53 @@ if(glyphHeight>0&&lease.Renderer is Renderer glyphs){
                     if(!_p5Notices.Take(visible).Any(n=>n!=notice&&n.ShownAt>=0&&n.Row==row)){notice.Row=row;break;}
                 if(notice.Row<0)notice.Row=i;
                 notice.ShownAt=now;
+                if(notice.Scoop)notice.LookDown=ScoopPitch(head);
             }
             notice.WorldRotation=_p5NoticeBodyRotation;
-            notice.WorldOrigin=_p5NoticeBodyOrigin+_p5NoticeBodyRotation*new Vector3(-NoticeEdge*1.5f,NoticeTop*1.5f-24*.00204f,1.5f);
-            notice.WorldPosition=notice.WorldOrigin-_p5NoticeBodyRotation*Vector3.up*(notice.Row*.105f);
+            if(notice.Scoop){
+                // Snow is lifted while looking at the ground. Keep the notice in
+                // the same left lane, with a little pitch slack for head motion.
+                float pitch=ScoopPitch(head);
+                float diff=pitch-notice.LookDown;
+                if(Mathf.Abs(diff)>3f)notice.LookDown+=Mathf.Sign(diff)*Mathf.Max(Mathf.Abs(diff)-8f,
+                    (Mathf.Abs(diff)-3f)*(1f-Mathf.Exp(-16f*Mathf.Min(Time.unscaledDeltaTime,.08f))));
+                notice.WorldRotation*=Quaternion.AngleAxis(notice.LookDown,Vector3.right);
+            }
+            notice.WorldOrigin=_p5NoticeBodyOrigin+notice.WorldRotation*new Vector3(-NoticeEdge*1.5f,NoticeTop*1.5f-24*.00204f,1.5f);
+            notice.WorldPosition=notice.WorldOrigin-notice.WorldRotation*Vector3.up*(notice.Row*.105f);
             notice.WorldAnchored=true;
             label.Root.transform.SetPositionAndRotation(notice.WorldPosition,notice.WorldRotation);
-            label.Root.transform.localScale=Vector3.one*.00204f;
+            label.Root.transform.localScale=Vector3.one*(notice.Scoop ? .00358f : .00204f);
+            if(label.ScoopStyle!=notice.Scoop){
+                var text=label.Label;
+                if(notice.Scoop){
+                    label.SavedEffect=text.effectStyle;
+                    label.SavedColor=text.effectColor;
+                    label.SavedDistance=text.effectDistance;
+                    text.effectStyle=UILabel.Effect.Outline;
+                    text.effectColor=new Color(.025f,.03f,.035f,.97f);
+                    text.effectDistance=new Vector2(2,2);
+                } else {
+                    text.effectStyle=label.SavedEffect;
+                    text.effectColor=label.SavedColor;
+                    text.effectDistance=label.SavedDistance;
+                }
+                label.ScoopStyle=notice.Scoop;
+            }
+            if(notice.Stored){
+                float elapsed=now-notice.ShownAt;
+                float enter=DistanceReach.Blend(elapsed,.16f);
+                float exit=DistanceReach.Blend(elapsed-notice.Duration+.29f,.29f);
+                float scale=Mathf.Lerp(.78f,1.12f,enter)*(1f-.10f*exit);
+                label.Root.transform.localScale*=scale;
+                label.Root.transform.position+=notice.WorldRotation*Vector3.up*(.018f*exit-.026f*(1f-enter));
+            }
             label.Label.width=_p5BuffPiece?.Root && _p5BuffPiece.Root.activeSelf?228:302;label.Label.height=48;
             label.Label.pivot=UIWidget.Pivot.Left;
             label.Label.alignment=NGUIText.Alignment.Left;
             label.Label.transform.localPosition=Vector3.zero;
             label.Label.text=notice.Text;
-            label.Label.color=notice.NativeColor??label.NativeColor;
+            label.Label.color=notice.Scoop ? Color.white : notice.NativeColor??label.NativeColor;
             label.Label.alpha=notice.StartAlpha*Mathf.Clamp01((now-notice.ShownAt)/.12f)*Mathf.Clamp01((notice.Duration-(now-notice.ShownAt))/.45f);
         }
         bool replace=_p5NoticeHookInstalled&&_p5NoticeLabels.Count>0;

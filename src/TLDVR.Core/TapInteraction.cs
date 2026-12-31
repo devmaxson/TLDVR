@@ -1,3 +1,4 @@
+#if !WINTERMUTE
 using Il2Cpp;
 using UnityEngine;
 namespace TLDVR.Core;
@@ -66,3 +67,4 @@ public sealed partial class CoreMod
         tapDoor=null;
     }
 }
+#endif

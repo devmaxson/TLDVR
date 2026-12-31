@@ -84,6 +84,7 @@ public sealed partial class CoreMod
                 try{vrPrefs.Write(vrFile);persisted=true;}catch{persisted=false;}
             }else persisted = SaveTrialHeight(sample.y);
             trialHeightLoaded = true;
+            spaceLift=0;pendingFloor=default;priorStandingEye=priorStandingOrigin=0;standingSamples=default;
             trialHeight = sample.y;
             _trackingOriginPosition.y = sample.y;
             if(!vrPrefs.Seated)StartTrialFloorProbe();
@@ -142,10 +143,63 @@ public sealed partial class CoreMod
         }
     }
 
+    private float priorStandingEye,priorStandingOrigin,spaceLift;
+    private PendingFloorChange pendingFloor;
+    private StandingSampleHistory standingSamples;
+    private int spaceMessages;
+    // The game can skip GetCrouchPressed while carrying UI or manipulating gear.
+    // Collect only the already tracked eye, once per frame, independently of input.
+    private void ObserveStandingSample(float y){
+        bool valid=_sessionStarted && _sessionFocused && _trackingOriginCaptured && trialHeightLoaded &&
+            !vrPrefs.Seated && !_titleActive && !_p5LoadingPresentationActive &&
+            !trialButtonCrouch && !trialPhysicalCrouch && ValidTrialHeight(y);
+        int frame=Time.frameCount;
+        standingSamples.Record(valid,y,frame);
+        if(!pendingFloor.Armed)return;
+        float delta=pendingFloor.Observe(valid,y,frame,Time.unscaledTime);
+        if(delta!=0)ApplyStandingOffset(delta);
+    }
+    private void OnStandingSpaceChange()
+    {
+        priorStandingEye=0;pendingFloor=default;
+        if(!trialEnabled || vrPrefs.Seated || !_sessionStarted || !_sessionFocused || !trialHeightLoaded)return;
+        priorStandingOrigin=_trackingOriginPosition.y;
+        priorStandingEye=standingSamples.Take(priorStandingOrigin,Time.frameCount);
+    }
+
+    private float StandingWorldEye=>_trackingOriginPosition.y+spaceLift;
+    private void RebaseStandingOrigin(float eye)
+    {
+        float previous=priorStandingEye;
+        if(priorStandingOrigin>0 && spaceMessages++<8)
+            LoggerInstance.Msg($"Standing origin event before={previous:F4} captured={eye:F4} reference={priorStandingOrigin:F4}");
+        priorStandingEye=0;
+        if(vrPrefs.Seated || !trialHeightLoaded || !ValidTrialHeight(eye))return;
+        if(previous>0){
+            float delta=StandingSpace.Offset(previous,priorStandingOrigin,eye);
+            if(delta==0 && Math.Abs(previous-eye)<.012f)
+                pendingFloor.Arm(previous,priorStandingOrigin,Time.frameCount,Time.unscaledTime);
+            ApplyStandingOffset(delta);
+        }
+    }
+    private void ApplyStandingOffset(float delta)
+    {
+            if(delta!=0 && Math.Abs(spaceLift-delta)<=.24f){
+                pendingFloor=default;
+                spaceLift-=delta;
+                trialHeight=priorStandingOrigin+delta;
+                _trackingOriginPosition.y=trialHeight;
+                ResetTrialCrouchBase();
+                StartTrialFloorProbe();
+                SupportNote("standing=space-adjusted");
+                if(spaceMessages<=8)LoggerInstance.Msg($"Standing origin adjusted from={priorStandingOrigin:F4} to={trialHeight:F4} world={StandingWorldEye:F4}");
+            }else if(!pendingFloor.Armed)SupportNote("standing=space-unchanged");
+    }
+
     private void RestoreTrialHeight()
     {
         trialFloorPending = false;
-        if (vrPrefs.Seated || vrPrefs.ReferenceMm>0) { ApplyEyeReference();return; }
+        if (vrPrefs.Seated || vrPrefs.ReferenceMm>0) { ApplyEyeReference(true);return; }
         if (!HasTrialFloorOrigin()) return;
         try
         {
@@ -186,7 +240,7 @@ public sealed partial class CoreMod
             if (GameManager.GetPlayerManagerComponent() is not { } player || player.PlayerIsCrouched()
                 || Mathf.Abs(InputTracking.GetLocalPosition(XRNode.CenterEye).y - trialHeight) > .11f)
                 return false;
-            bool matched = CaptureTrialFloor(trialHeight);
+            bool matched = CaptureTrialFloor(StandingWorldEye);
             trialFloorPending = !matched;
             return matched;
         }

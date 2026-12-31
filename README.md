@@ -69,6 +69,22 @@ The controls below use Quest button names. Your OpenXR bindings may be different
 | Menus / map | Move the left stick to navigate. Point with your right hand and hold **Trigger** or **A** to drag a slider. Move the right stick up or down to scroll or zoom. |
 | Save VR settings | Point at **Apply** and press **Trigger** or **A**. Press **B** or point at **Back** and press **Trigger** to leave without saving. |
 
+**Learning the controls**
+
+When starting a new Survival game, squeeze either **Grip** at the loading screen to open the optional guide. Use the left grip to go back and the right grip to continue. Press **Trigger** at the opening prompt to skip the guide. The practice hints use items already in the world and stop after two minutes of play at the latest.
+
+**Distance grab and backpack**
+
+Turn on **Distance grab** in **VR Options**. Point your free hand at a loose item and hold **Grip** when the ring appears. You can still pick things up directly. Use **Trigger** for containers.
+
+Reach over your left shoulder and hold **Grip** to pull your backpack in front of you. If a weapon occupies that shoulder, hold **Trigger** before gripping. Take an item with your free hand or release it in a slot. Let go of the pack to put it back.
+
+**Bandages and wildlife**
+
+Hold a bandage, leave your other hand empty and wrap the roll around your opposite forearm three times. If the game asks, choose which injury to treat.
+
+Hold **Grip** on a stunned rabbit or ptarmigan. Release your grip to let it go. To keep it, hold its head and body with separate hands and twist.
+
 **Food and drinks**
 
 Hold **Grip** and bring the item to your mouth. Keep it there until you're done or move it away to stop.
@@ -121,9 +137,9 @@ To scoop snow, tilt the container onto its side. Push the open rim through the s
 
 **VR Options**
 
-Use the arrows at the top to switch pages. You can hide the interaction dot or change how far the stick moves before it responds. Progress rings still show a dot in the centre. New profiles start with **50%** hand smoothing. Raise it for steadier hands or set it to **0%** if you want your hands to respond right away. Choose **Apply** to save.
+You can hide the interaction dot or change how far the stick moves before it responds. Progress rings still show a dot in the centre. New profiles start with **50%** hand smoothing. Raise it for steadier hands or set it to **0%** if you want your hands to respond right away. Choose **Apply** to save.
 
-These controls are on the second page. Hand selection is the default for the radial menu.
+Hand selection is the default for the radial menu.
 
 | Option | What it does |
 | --- | --- |
@@ -135,12 +151,13 @@ These controls are on the second page. Hand selection is the default for the rad
 
 **Adjusting holsters**
 
-Hold **Grip** on a holstered item and pull it out straight away. Release **Grip** over the matching slot to put it back. You can holster your bow over either shoulder as long as the slot is free.
+Hold **Grip** on a holstered item and pull it out straight away. Release **Grip** over the matching slot to put it back. The right shoulder takes a rifle, bow or hatchet. The technical backpack reserves the left shoulder for the pack. Your flashlight goes on the left side of your chest.
 
 To adjust a holster, empty both hands and hold **Grip** still on the holster for two seconds. Once you feel the vibration, move or rotate it and release **Grip** to save.
 
 ## Known issues
 
+- Some new hand interactions still need headset testing, especially with thick gloves.
 - Opening the journal can sometimes freeze the image in your headset while the game keeps running. I would avoid the journal for now. If it happens to you, please let me know which OpenXR runtime you're using.
 - The first match can cause a brief hitch. With paper matches, the strike guide can pull your hand off course.
 - Lighting a torch at a fire can turn your view. You may need to press **Trigger** to light it.

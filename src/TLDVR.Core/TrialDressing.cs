@@ -409,7 +409,9 @@ public sealed partial class CoreMod
         foreach(var id in new System.Collections.Generic.List<int>(trialRemovedLayers.Keys))
             if(trialRemovedLayers[id].Gear==null) trialRemovedLayers.Remove(id);
         trialRemovedLayers[SafeInstanceId(live)]=(live,originalLayer);
+#if !WINTERMUTE
         live.InitializeInteraction();
+#endif
         live.transform.position = anchor.position;
         // A folded object appears for the first time on removal. Carry the
         // actual side of the pull across to the zipper edge on chest pieces.

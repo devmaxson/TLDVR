@@ -63,6 +63,7 @@ public sealed partial class CoreMod
             backdrop.localRotation=Quaternion.identity;
             backdrop.localScale=new Vector3(height*aspect+Mathf.Abs(camera.stereoSeparation)+.18f,height+.16f,1f);
             _p5LoadingBackdrop.SetActive(true);
+            ShowTrailGuide(panel,view);
             return true;
         }
         catch(Exception ex)
@@ -126,6 +127,7 @@ public sealed partial class CoreMod
     {
         if(_p5LoadingBackdrop!=null)_p5LoadingBackdrop.SetActive(false);
         if(!_p5LoadingPresentationActive)return;
+        if(guideOwner || guideRoot || groundMist)RemoveTrailGuide();
         _p5LoadingPresentationActive=false;
         _p5LoadingAnchored=false;
         _menuWasOpen=false;

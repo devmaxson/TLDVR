@@ -147,7 +147,11 @@ public sealed partial class CoreMod
     private static bool IsNativeWoodLimbForTool(BreakDown limb, string tool)
     {
         if (limb == null || !limb.gameObject.scene.IsValid() || !limb.gameObject.activeInHierarchy
+#if !WINTERMUTE
             || !limb.IsEnabled || limb.EditModeDestroyOnly || limb.m_CorpseRemoval || !limb.RequiresTool()) return false;
+#else
+            || !limb.CanInteract || !limb.RequiresTool())return false;
+#endif
         // Confirm original native limb yields and tool compatibility. Furniture,
         // stick branches and ordinary scenery have different or no native yields.
         var yields = limb.m_YieldObject;
@@ -241,7 +245,9 @@ public sealed partial class CoreMod
         // only if the player kept holding its grip throughout the panel.
         var world = gear.Drop(units, playSound: false, stickToFeet: false, force: false);
         if (!TryGetLiveGearItem(world, out var itemInWorld) || itemInWorld.m_InPlayerInventory) return;
+#if !WINTERMUTE
         itemInWorld.InitializeInteraction();
+#endif
         if (refreshFoodMesh && itemInWorld.GetComponentInChildren<MeshSwapItem>(true) is { } swap && swap)
             swap.Update();
         itemInWorld.transform.position = anchor.position;

@@ -74,7 +74,9 @@ public sealed partial class CoreMod
             || !gear.gameObject.activeInHierarchy || gear.IsInsideContainer()
             || gear.IsAttachedToPlacePoint() || gear.IsDummy()
             || gear.transform.IsChildOf(GameManager.GetPlayerObject().transform)) return;
+#if !WINTERMUTE
         try{gear.InitializeInteraction();}catch{/* Unknown native owner keeps normal eligibility. */}
+#endif
     }
 
     private static bool TryGetP5NoiseVisibleActivationCenter(GearItem gear, out Vector3 center)

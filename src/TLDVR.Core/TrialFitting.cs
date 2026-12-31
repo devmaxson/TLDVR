@@ -219,6 +219,33 @@ public sealed partial class TrialRig
         return openings;
     }
 
+#if WINTERMUTE
+    // Blackrock's substitute coat is worn without gloves. Give the
+    // forearm sweep clearance for the tracked wrist. The cuff rim,
+    // elbow, weights and all body surfaces keep their authored values.
+    private void FitPrologueSleeves(Surface coat)
+    {
+        for(int side=0;side<2;side++)
+        {
+            Vector3 at=rest[data.hands[side].wrist],axis=-RestAxis(side);
+            for(int i=0;i<coat.v.Length/3;i++)
+            {
+                Vector3 delta=MeshValues.At(coat.v,i)-at;
+                float d=Vector3.Dot(delta,axis);
+                if(d<=.018f || d>=.216f)continue;
+                Vector3 r=delta-axis*d;
+                if(r.sqrMagnitude<.0004f || r.sqrMagnitude>.009025f)continue;
+                float fade=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.018f,.062f,d))
+                          *Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.216f,.141f,d));
+                Vector3 lift=r.normalized*(.006f*fade);
+                coat.v[3*i]+=lift.x;
+                coat.v[3*i+1]+=lift.y;
+                coat.v[3*i+2]+=lift.z;
+            }
+        }
+    }
+#endif
+
     private void FitParkaUpperSleeves(Surface surface)
     {
         // Give the upper sleeve room over the biceps in the deeply bent pose.
@@ -327,6 +354,10 @@ public sealed partial class TrialRig
         if (!prepare) ReleaseConnectedBody();
         foreach (var fit in layers) {
             string id = fit.mesh + fit.texture + fit.gear;
+#if WINTERMUTE
+            bool prologueSleeves = fit.gear=="GEAR_MilitaryParka" && extraKey?.Contains("|BlackrockPrologue")==true;
+            if(prologueSleeves)id+="|BlackrockPrologue";
+#endif
             bool recessTacticalCuff = hoodieWorn && fit.gear == "GEAR_TacticalGloves";
             if (recessTacticalCuff) id += "|HoodieTacticalCuff";
             bool independentSleeve = wardrobe.Draft?.IsUpperGarment(fit.gear) == true;
@@ -360,6 +391,9 @@ public sealed partial class TrialRig
             if (recessTacticalCuff) RecessTacticalCuffUnderHoodie(surface);
             if (covered) selection.ApplyCoverage(surface, fit.mesh, independentSleeve);
             if (fit.gear == "GEAR_LightParka") FitParkaUpperSleeves(surface);
+#if WINTERMUTE
+            if (prologueSleeves) FitPrologueSleeves(surface);
+#endif
             if (coveredCollar) KeepFleeceAtNeck(surface,true);
             if (avatar)
             {

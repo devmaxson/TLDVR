@@ -89,7 +89,11 @@ public sealed partial class CoreMod
             if(distance<.16f || !float.IsFinite(distance))return 0f;
             if(hoverLabelTarget!=id){
                 hoverLabelTarget=id;
+#if !WINTERMUTE
                 containerClearance=_hoverTarget.GetComponentInParent<Container>()!=null || _hoverTarget.GetComponent<ContainerInteraction>()!=null;
+#else
+                containerClearance=_hoverTarget.GetComponentInParent<Container>()!=null;
+#endif
                 hoverLabelSurfaces=_hoverTarget.GetComponentsInChildren<Collider>(false)
                     .Where(x=>x && x.enabled && !x.isTrigger && !IsAuxiliaryGearCollider(x)).ToArray();
                 nextHoverLabelProbe=0;

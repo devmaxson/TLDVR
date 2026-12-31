@@ -1,3 +1,4 @@
+#if !WINTERMUTE
 using Il2Cpp;
 using Il2CppTLD.Trader;
 using UnityEngine;
@@ -290,3 +291,4 @@ public sealed partial class CoreMod
         h.Mic.SetPositionAndRotation(p,q);
     }
 }
+#endif

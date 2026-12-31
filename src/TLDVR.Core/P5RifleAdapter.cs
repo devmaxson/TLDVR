@@ -205,7 +205,13 @@ public sealed partial class CoreMod
         return h.Right ? _rightControllerTracked : _leftControllerTracked;
     }
     private static void P5RifleAltFireHeldPostfix(MonoBehaviour __0, ref bool __result) => P5RifleAltFire(__0,ref __result,0);
-    private static void P5RifleAltFirePressedPostfix(MonoBehaviour __0, ref bool __result) => P5RifleAltFire(__0,ref __result,1);
+    private static void P5RifleAltFirePressedPostfix(MonoBehaviour __0, ref bool __result)
+    {
+#if WINTERMUTE
+        if(TryStoryPair(__0,true,ref __result))return;
+#endif
+        P5RifleAltFire(__0,ref __result,1);
+    }
     private static void P5RifleAltFireReleasedPostfix(MonoBehaviour __0, ref bool __result) => P5RifleAltFire(__0,ref __result,2);
     private static void P5RifleAltFire(MonoBehaviour context,ref bool result, int edge)
     {

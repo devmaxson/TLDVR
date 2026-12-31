@@ -5,7 +5,8 @@ namespace TLDVR.Core;
 public sealed partial class CoreMod
 {
     private GameObject classicOptionsRoot;
-    private bool classicOptionsRootWasActive, classicNavigationHeld, classicConfirmHeld;
+    private bool classicOptionsRootWasActive, classicKeyFocus, classicConfirmHeld, classicWaitMouse;
+    private ClassicNavigation classicNavigation;
     private Vector3 classicMouse;
     private int classicOpenedFrame;
 
@@ -19,13 +20,18 @@ public sealed partial class CoreMod
         }
         classicOpenedFrame=Time.frameCount;
         classicMouse=Input.mousePosition;
-        classicNavigationHeld=classicConfirmHeld=true;
+        classicWaitMouse=Input.GetMouseButton(0);
+        classicKeyFocus=Utils.IsGamepadActive();
+        classicNavigation.WaitForRelease();
+        classicConfirmHeld=true;
     }
 
     private void RestoreClassicOptions()
     {
         if(classicOptionsRoot)classicOptionsRoot.SetActive(classicOptionsRootWasActive);
         classicOptionsRoot=null;
+        classicNavigation=default;
+        classicKeyFocus=classicConfirmHeld=classicWaitMouse=false;
     }
 
     // Only the custom page consumes the original keyboard/gamepad input.
@@ -49,59 +55,92 @@ public sealed partial class CoreMod
         if(Time.frameCount==classicOpenedFrame)return;
         if(!panel.isActiveAndEnabled || !vrSurface){DestroyVrOptions();return;}
         if(vrRelabel)RefreshVrLanguage();
-        if(InputManager.GetEscapePressed(panel) || Input.GetKeyDown(KeyCode.Escape)){
-            CloseVrOptions(false);
+        if(!_sessionFocused || !_sessionStarted || _p5LoadingPresentationActive){
+            if(vrDrag>=0 || vrHover!=0)vrDrawDirty=true;
+            vrDrag=-1;vrHover=0;
+            classicWaitMouse=classicConfirmHeld=true;
+            classicNavigation.WaitForRelease();
+            classicMouse=Input.mousePosition;
             return;
         }
-        var pointer=Input.mousePosition;
-        bool mouse=Input.GetMouseButton(0) || (pointer-classicMouse).sqrMagnitude>.25f;
-        classicMouse=pointer;
-        if(mouse){
-            VrPoint(Mathf.Clamp01(pointer.x/Mathf.Max(1f,Screen.width)),
-                Mathf.Clamp01(pointer.y/Mathf.Max(1f,Screen.height)));
-            VrAction(true,Input.GetMouseButtonDown(0),Input.GetMouseButton(0));
-        }else{
-            var axes=InputManager.GetMenuNavigationPrimary(panel);
-            if(Input.GetKeyDown(KeyCode.UpArrow))axes.y=1;
-            if(Input.GetKeyDown(KeyCode.DownArrow))axes.y=-1;
-            if(Input.GetKeyDown(KeyCode.LeftArrow))axes.x=-1;
-            if(Input.GetKeyDown(KeyCode.RightArrow))axes.x=1;
-            bool steering=axes.sqrMagnitude>.36f;
-            if(!classicNavigationHeld && steering){
-                if(Mathf.Abs(axes.y)>Mathf.Abs(axes.x)){
-                    var order=vrRows.Select(row=>10+row).Concat(new[]{vrMore?9:8,5,6,7,2,3,4}).ToArray();
-                    int index=Array.IndexOf(order,vrHover);
-                    vrHover=order[Math.Clamp(index+(axes.y<0?1:-1),0,order.Length-1)];
-                    vrDrawDirty=true;
-                }else if(vrHover==7){
-                    vrDraft.ViewOnly=axes.x>0;
-                    LayoutVrRows();
-                }else if(vrHover==5){
-                    if(vrDraft.Seated!=(axes.x>0))ToggleStance();
-                    vrDrawDirty=true;
-                }else if(vrHover>=10){
-                    int row=vrHover-10;
-                    if(row!=0 || trialEnabled){
-                        int direction=axes.x<0?-1:1;
-                        if(!vrDraft.IsSlider(row) || (vrDraft.Index(row)+direction>=0 &&
-                            vrDraft.Index(row)+direction<VrPreferences.Steps[row].Length)){
-                            vrDraft.Next(row,direction);
-                            if(row==7)LayoutVrRows();
-                            vrDrawDirty=true;
-                        }
-                    }
-                }
+        var axes=InputManager.GetMenuNavigationPrimary(panel);
+        if(Input.GetKey(KeyCode.UpArrow))axes.y=1;
+        if(Input.GetKey(KeyCode.DownArrow))axes.y=-1;
+        if(Input.GetKey(KeyCode.LeftArrow))axes.x=-1;
+        if(Input.GetKey(KeyCode.RightArrow))axes.x=1;
+        int tab=Input.GetKeyDown(KeyCode.Tab)?
+            (Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift)?-1:1):0;
+        bool confirm=InputManager.GetOptionsConfirmPressed(panel) ||
+            Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+        bool cancel=InputManager.GetEscapePressed(panel) || Input.GetKeyDown(KeyCode.Escape);
+        RouteClassicOptions(Input.mousePosition,Input.GetMouseButton(0),Input.GetMouseButtonDown(0),
+            Input.GetMouseButtonUp(0),Input.mouseScrollDelta.y,axes,tab,confirm,cancel);
+    }
+
+    private void RouteClassicOptions(Vector3 point,bool held,bool down,bool up,float wheel,
+        Vector2 axes,int tab,bool confirm,bool cancel)
+    {
+        if(!float.IsFinite(point.x+point.y)){vrDrag=-1;vrHover=0;vrDrawDirty=true;return;}
+        if(cancel){CloseVrOptions(false);return;}
+        bool moved=(point-classicMouse).sqrMagnitude>.25f;
+        classicMouse=point;
+        bool inside=ClassicPointer.Inside(point.x,point.y,Screen.width,Screen.height);
+        if(classicWaitMouse){
+            if(!held)classicWaitMouse=false;
+            held=down=up=false;
+        }
+        bool press=down && inside;
+        bool scroll=inside && Mathf.Abs(wheel)>.01f;
+        int step=classicNavigation.Step(axes.x,axes.y,Time.unscaledTime);
+        bool select=confirm && !classicConfirmHeld;
+        classicConfirmHeld=confirm;
+        if(press || held || up || vrDrag>=0 || scroll || (moved && step==0 && !select && tab==0)){
+            classicKeyFocus=false;
+            var uv=ClassicUv(point);
+            if(inside || vrDrag>=0)VrPoint(uv.x,uv.y);
+            else if(vrHover!=0){vrHover=0;vrDrawDirty=true;}
+            if(vrDrag>=0 && up && float.IsFinite(point.x))SetVrSlider(vrDrag);
+            if(scroll && !held && !up && !press && vrDrag<0){
+                if(vrHover>=10)AdjustClassicOption(wheel>0?1:-1);
+            }else{
+                VrAction(inside || vrDrag>=0,press,held);
+                if(vrOpen && !held && vrDrag>=0)vrDrag=-1;
+                // The old arrow or row can have disappeared on a page switch.
+                if(vrOpen && press && vrDrag<0)VrPoint(uv.x,uv.y);
             }
-            classicNavigationHeld=steering;
-            bool confirm=InputManager.GetOptionsConfirmPressed(panel) ||
-                Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
-            if(confirm && !classicConfirmHeld && vrHover>0){
+        }else if(tab!=0 || step!=0 || select){
+            classicKeyFocus=true;
+            if(tab!=0 || Math.Abs(step)==2){
+                vrHover=ClassicNavigation.Move(vrRows,vrHover,tab!=0?tab:step,tab!=0);
+                vrDrawDirty=true;
+            }else if(step!=0){
+                if(vrHover==0)vrHover=10+vrRows[0];
+                AdjustClassicOption(step);
+            }else if(select && vrHover>0){
                 vrX=767;
                 if(vrHover<10 || !vrDraft.IsSlider(vrHover-10))VrAction(true,true,false);
             }
-            classicConfirmHeld=confirm;
         }
         if(vrOpen && vrDrawDirty)PaintVrOptions();
+    }
+
+    private void AdjustClassicOption(int direction)
+    {
+        vrX=direction<0?487:767;
+        vrDrawDirty=true;
+        if(vrHover==7){
+            vrDraft.ViewOnly=direction>0;
+            LayoutVrRows();
+        }else if(vrHover==5){
+            if(vrDraft.Seated!=(direction>0))ToggleStance();
+        }else if(vrHover>=10){
+            int row=vrHover-10;
+            if(row==0 && !trialEnabled)return;
+            int next=vrDraft.Index(row)+direction;
+            if(next<0 || next>=VrPreferences.Steps[row].Length)return;
+            vrDraft.Next(row,direction);
+            if(row==7)LayoutVrRows();
+        }
     }
 
     private static (string motion,string classic,string head,string help) ClassicControlText(string tag)=>tag switch

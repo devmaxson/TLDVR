@@ -91,7 +91,11 @@ public sealed partial class CoreMod
 
     private static bool EligibleWork(BreakDown t,GearItem gear,out bool free){
         free=false;
+#if !WINTERMUTE
         if(!t || !t.IsEnabled || !t.isActiveAndEnabled || t.EditModeDestroyOnly || t.m_CorpseRemoval ||
+#else
+        if(!t || !t.CanInteract ||
+#endif
            !t.gameObject.scene.IsValid() || !gear || gear.CurrentHP<=0 || gear.m_CantDropItem)return false;
         // Don't dismantle scenery or containers via incidental contact.
         var results=t.m_YieldObject;

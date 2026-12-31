@@ -29,7 +29,11 @@ public sealed partial class CoreMod
             // can have no PDID yet. Establish it through the original game
             // operation once when this exact physical firearm gains metadata.
             // Never use the nullable legacy GUID or generate a parallel ID.
+#if !WINTERMUTE
             gear.ForceGUIDSetup();
+#else
+        // Keep the session-local pointer when no native ObjectGuid exists.
+#endif
             _p5FirearmMechanisms[gun.Pointer]=state=new P5FirearmMechanismState{Gear=gear};
         }
         if(reconcile&&gun.m_GunType==GunType.Revolver){

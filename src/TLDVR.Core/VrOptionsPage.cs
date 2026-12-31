@@ -21,8 +21,13 @@ public sealed partial class CoreMod
     {
         try {
             var menu=InterfaceManager.GetPanel<Panel_OptionsMenu>();
+#if !WINTERMUTE
             var state=menu ? menu.State : null;
             if(state!=null)return state.m_Units==Il2CppTLD.SaveState.MeasurementUnits.Imperial;
+#else
+            var state=menu ? menu.m_State : null;
+            if(state!=null)return state.m_Units==Il2Cpp.MeasurementUnits.Imperial;
+#endif
         }catch(Exception e){LoggerInstance.Warning("VR-OPTIONS units "+e.Message);}
         return false;
     }
@@ -57,6 +62,35 @@ public sealed partial class CoreMod
         a.transform.localPosition=new Vector3(x-640,360-y,0);
         vrWidgets[key]=a;return a;
     }
+    private readonly List<UIWidget> vrCoveredOptions=new();
+    private void RestoreOptionsList()
+    {
+        foreach(var widget in vrCoveredOptions)
+            if(widget)widget.enabled=true;
+        vrCoveredOptions.Clear();
+    }
+
+    private void UseOptionsBackdrop(Panel_OptionsMenu p,Camera camera)
+    {
+        RestoreOptionsList();
+        // Keep the actual Options artwork and header in place. Suppress only
+        // the contents of the underlying list while our page has focus.
+        foreach(var widget in p.GetComponentsInChildren<UIWidget>(false)){
+            if(!widget || !widget.enabled || widget==vrHeaderFont ||
+               widget.transform.IsChildOf(vrSurface.transform))continue;
+            var sprite=widget.TryCast<UISprite>();
+            if(sprite && sprite.spriteName is "vignetteFullscreen" or "bg_texture1" or "backHeader")continue;
+            var corners=widget.worldCorners;
+            if(corners==null || corners.Length<4)continue;
+            var lo=camera.WorldToViewportPoint(corners[0]);
+            var hi=camera.WorldToViewportPoint(corners[2]);
+            if(Mathf.Abs(hi.x-lo.x)>.68f || Mathf.Abs(hi.y-lo.y)>.68f ||
+               (hi.y+lo.y)*.5f>.84f)continue;
+            vrCoveredOptions.Add(widget);
+            widget.enabled=false;
+        }
+    }
+
     private void CreateVrBoard()
     {
         var p=InterfaceManager.GetPanel<Panel_OptionsMenu>();
@@ -79,19 +113,15 @@ public sealed partial class CoreMod
         t.localPosition=Local(.5f,.5f);t.localScale=new Vector3(size.x/1280,size.y/720,1);
         var layer=vrSurface.AddComponent<UIPanel>();
         layer.depth=(owner?owner.depth:0)+40;
-        VrSprite("bg","whiteSquare",640,360,1286,724,1,new Color(.017f,.018f,.022f,1f));
-        VrSprite("brush","bg_texture1",386,393,912,775,2,new Color(.166f,.213f,.206f,1));
-        VrSprite("vignette","vignetteFullscreen",640,360,1286,724,3,new Color(0,0,0,.74f));
-        VrSprite("header","backHeader",157,80,254,175,5,Color.white);
-        VrLabel("top",vrHeaderFont,VrNative("GAMEPLAY_Options","Options"),98,80,158,29);
-        VrSprite("arrow","arrow_nav3",264,79,38,38,6,new Color(1,1,1,.6f));
-        VrLabel("page",vrHeaderFont,"VR",289,80,240,29);
-        VrLabel("help",p.m_OptionDescriptionLabel?p.m_OptionDescriptionLabel:vrNameFont,"",861,151,350,19,false,215);
+        UseOptionsBackdrop(p,camera);
+        VrSprite("arrow","arrow_nav3",264,79,29,29,6,new Color(1,1,1,.6f));
+        VrLabel("page",vrHeaderFont,"VR",289,80,240,Mathf.Clamp(vrHeaderFont.fontSize,16,24));
+        VrLabel("help",p.m_OptionDescriptionLabel?p.m_OptionDescriptionLabel:vrNameFont,"",861,151,350,15,false,215);
         for(int id=5;id<=7;id++){
             int y=id==5?408:id==6?479:550;
-            VrSprite("edge"+id,"menuButtonBack_outer",1036,y,360,78,12,Color.white);
-            VrSprite("box"+id,"menuButtonBack_fill",1036,y,329,42,13,Color.black);
-            VrLabel("button"+id,vrNameFont,"",1036,y,316,19,true);
+            VrSprite("edge"+id,"menuButtonBack_outer",1036,y,360,61,12,Color.white);
+            VrSprite("box"+id,"menuButtonBack_fill",1036,y,329,33,13,Color.black);
+            VrLabel("button"+id,vrNameFont,"",1036,y,316,15,true);
         }
         VrLabel("notice",vrValueFont,"",572,674,665,18,true,54);
         void Footer(int id,int x,int width,string label){
@@ -99,37 +129,40 @@ public sealed partial class CoreMod
             VrSprite("box"+id,"menuButtonBack_fill",x,673,width,33,13,Color.black);
             VrLabel("button"+id,vrNameFont,label,x,674,width-14,16,true);
         }
-        VrSprite("previousPage","arrow_nav2",564,80,45,45,22,Color.white);
-        VrSprite("nextPage","arrow_nav3",716,80,45,45,22,Color.white);
-        VrLabel("pageNumber",vrNameFont,"",640,80,86,20,true);
         Footer(2,156,204,vrWords.Upper(vrWords.Defaults));
         Footer(3,1026,162,vrWords.Upper(vrWords.Apply));
         Footer(4,1185,132,VrNative("GAMEPLAY_ButtonBack","Back"));
+        int nameSize=Mathf.Clamp(vrNameFont.fontSize,12,16);
+        int valueSize=Mathf.Clamp(vrValueFont.fontSize,12,16);
         for(int k=0;k<VrPreferences.Steps.Length;k++){
-            VrLabel("key"+k,vrNameFont,vrWords.Upper(k>=11?ExtraLabel(k):k==10?ClassicControlText(vrWords.Tag).head:vrWords.Labels[k]),144,0,308,20);
+            VrLabel("key"+k,vrNameFont,vrWords.Upper(k>=11?ExtraLabel(k):k==10?ClassicControlText(vrWords.Tag).head:vrWords.Labels[k]),144,0,308,nameSize,false,25);
             bool slider=vrDraft.IsSlider(k);
-            VrLabel("value"+k,vrValueFont,"",slider?794:627,0,slider?98:232,20,true);
+            VrLabel("value"+k,vrValueFont,"",slider?794:627,0,slider?98:232,valueSize,true,25);
             if(!slider){
-                VrSprite("less"+k,"arrow_nav2",487,0,45,45,22,Color.white);
-                VrSprite("more"+k,"arrow_nav3",767,0,45,45,22,Color.white);
+                VrSprite("less"+k,"arrow_nav2",487,0,28,28,22,Color.white);
+                VrSprite("more"+k,"arrow_nav3",767,0,28,28,22,Color.white);
             }else{
-                VrSprite("rail"+k,"progressbar_horizontal1",627,0,259,42,18,new Color(.7f,.7f,.7f,.8f));
+                VrSprite("rail"+k,"progressbar_horizontal1",627,0,259,27,18,new Color(.7f,.7f,.7f,.8f));
                 VrSprite("bar"+k,"whiteSquare_small",627,0,226,4,19,new Color(.42f,.42f,.42f,1));
-                VrSprite("thumb"+k,"scrollbar_thumb",627,0,13,25,23,Color.white);
+                VrSprite("thumb"+k,"scrollbar_thumb",627,0,11,21,23,Color.white);
             }
+        }
+        if(viewOnly){
+            VrSprite("choiceShade","whiteSquare",455,0,730,25,14,new Color(.50f,.62f,.60f,.18f));
+            VrSprite("choiceMark","whiteSquare",110,0,5,21,15,new Color(.92f,.98f,.95f,.95f));
         }
         LayoutVrRows();PaintVrOptions();
         LoggerInstance.Msg($"VR-OPTIONS native sz={size} layer={vrSurface.layer} depth={layer.depth} font={vrNameFont.fontSize} atlas={vrAtlas.name}");
     }
     private void LayoutVrRows()
     {
-        vrRows=vrDraft.Rows(vrMore);
+        vrRows=vrDraft.Rows();
         for(int k=0;k<VrPreferences.Steps.Length;k++){
             int i=Array.IndexOf(vrRows,k);
             void Place(string name){
                 if(!vrWidgets.TryGetValue(name+k,out var a))return;
                 a.gameObject.SetActive(i>=0);
-                if(i>=0)a.transform.localPosition=new Vector3(a.transform.localPosition.x,360-VrPreferences.First-i*VrPreferences.Pitch,0);
+                if(i>=0)a.transform.localPosition=new Vector3(a.transform.localPosition.x,360-VrPreferences.RowY(i,vrRows.Length),0);
             }
             Place("key");Place("value");Place("more");Place("less");Place("rail");Place("bar");Place("thumb");
         }
@@ -139,11 +172,23 @@ public sealed partial class CoreMod
     {
         vrDrawDirty=false;
         int focus=vrDrag>=0?vrDrag:vrHover-10;
+        if(viewOnly){
+            int index=Array.IndexOf(vrRows,focus);
+            void Mark(string key){
+                var mark=vrWidgets[key];
+                mark.gameObject.SetActive(index>=0);
+                if(index>=0)mark.transform.localPosition=new Vector3(mark.transform.localPosition.x,
+                    360-VrPreferences.RowY(index,vrRows.Length),0);
+            }
+            Mark("choiceShade");Mark("choiceMark");
+        }
         foreach(int k in vrRows){
             bool hot=focus==k;
-            vrWidgets["key"+k].color=hot?Color.white:new Color(.65f,.73f,.71f);
+            var key=(UILabel)vrWidgets["key"+k];
+            key.color=hot?Color.white:vrNameFont.color;
             var label=(UILabel)vrWidgets["value"+k];
             label.text=VrValue(k);
+            label.color=hot?Color.white:vrValueFont.color;
             if(vrDraft.IsSlider(k)){
                 var h=vrWidgets["thumb"+k].transform;
                 float f=(float)vrDraft.Index(k)/(VrPreferences.Steps[k].Length-1);
@@ -158,14 +203,11 @@ public sealed partial class CoreMod
         ((UILabel)vrWidgets["button6"]).text=seat[2]+(vrDraft.ReferenceMm>0?"  ·  "+vrWords.Distance((vrDraft.ReferenceMm+5)/10,vrImperial):"");
         var control=ClassicControlText(vrWords.Tag);
         ((UILabel)vrWidgets["button7"]).text=vrDraft.ViewOnly?control.classic:control.motion;
-        ((UILabel)vrWidgets["pageNumber"]).text=vrMore?"2 / 2":"1 / 2";
-        var disabled=new Color(.32f,.35f,.35f);
-        vrWidgets["previousPage"].color=!vrMore?disabled:vrHover==9?Color.white:new Color(.8f,.8f,.8f);
-        vrWidgets["nextPage"].color=vrMore?disabled:vrHover==8?Color.white:new Color(.8f,.8f,.8f);
         for(int id=2;id<=7;id++){
             bool hot=vrHover==id;
-            vrWidgets["edge"+id].color=hot?Color.white:new Color(1,1,1,.55f);
-            vrWidgets["button"+id].color=hot?Color.white:new Color(.80f,.80f,.80f);
+            vrWidgets["box"+id].color=hot?new Color(.22f,.22f,.22f):Color.black;
+            vrWidgets["edge"+id].color=Color.white;
+            vrWidgets["button"+id].color=hot?Color.white:vrValueFont.color;
         }
         PaintOptionsKey();
         ((UILabel)vrWidgets["help"]).text=focus==6 && _titleActive ? seat[4] : focus>=11?ExtraHelp(focus):focus==10?ClassicDescription(vrWords):focus>=0?vrWords.Hints[focus]:

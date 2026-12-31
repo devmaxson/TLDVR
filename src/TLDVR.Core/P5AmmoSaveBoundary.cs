@@ -67,7 +67,9 @@ public sealed partial class CoreMod
             // This genuine loose single cartridge uses TLD's own active/player
             // hierarchy initializer (850990), not a CanInteract/flag override.
             // It also permits recovery of an older saved held reservation.
+#if !WINTERMUTE
             gear.InitializeInteraction();
+#endif
             LoggerInstance.Msg($"P5-AMMO-SAVE loaded-world-round nativeInitialize=True interactive={gear.CanInteract} scale={gear.transform.lossyScale.ToString("F7")}");
         }
     }

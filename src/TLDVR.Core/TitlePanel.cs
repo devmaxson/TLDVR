@@ -50,7 +50,7 @@ public sealed partial class CoreMod
     private Vector2 floatingSize;
     private bool outlineFault;
 
-    private static void BuildPanelOutline(Mesh target,float width,float height)
+    private static void BuildPanelOutline(Mesh target,float width,float height,float radius=Radius)
     {
         var verts=new Vector3[37];
         var tex=new Vector2[37];
@@ -60,8 +60,8 @@ public sealed partial class CoreMod
         {
             int side=i/9;
             float a=(side+(i%9)/8f)*MathF.PI*.5f;
-            float x=(side==0||side==3?1:-1)*(.5f-Radius/width)+Mathf.Cos(a)*Radius/width;
-            float y=(side<2?1:-1)*(.5f-Radius/height)+Mathf.Sin(a)*Radius/height;
+            float x=(side==0||side==3?1:-1)*(.5f-radius/width)+Mathf.Cos(a)*radius/width;
+            float y=(side<2?1:-1)*(.5f-radius/height)+Mathf.Sin(a)*radius/height;
             verts[i+1]=new Vector3(x,y,0);
             tex[i+1]=new Vector2(x+.5f,y+.5f);
             indices[3*i+1]=1+(i+1)%36;

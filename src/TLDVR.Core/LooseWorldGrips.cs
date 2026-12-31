@@ -27,9 +27,12 @@ public sealed partial class CoreMod
 
     // Keep actual points of contact, including transfers. Only functional grips
     // and the approved edge/shaft solvers may relocate an object to the wrist.
+    private static bool UsesCookingCanGrip(GearItem gear) =>
+        gear && CanWithRim(gear.name) && gear.name is not ("GEAR_Soda" or "GEAR_SodaOrange" or "GEAR_SodaGrape" or "GEAR_SodaEnergy");
+
     private bool KeepTouchedPose(GearItem gear, PhysicalHandGrabState hand, GripProfile profile)
     {
-        if(gear.name=="GEAR_RecycledCan" && CanScoop(gear.m_CookingPotItem))return true;
+        if(UsesCookingCanGrip(gear))return true;
         if (gear.name=="GEAR_HandheldShortwave" && GetGripCalibrationPose(gear,hand.Right,false)==null) return true;
         if (UsesP5SmallAmmoGrip(gear) || IsReadableCover(StockBookSource(gear.name)) ||
             IsPackedStockBedroll(gear) || gear.m_StoneItem!=null || gear.m_MatchesItem!=null ||
@@ -57,10 +60,8 @@ public sealed partial class CoreMod
         var size=hand.NativeWorldVisualSize;
         float thin=Mathf.Min(size.x,Mathf.Min(size.y,size.z));
         if (issued && TryGetGearWorldVisualBounds(gear,out var bounds)){
-            // In the test carousel the item arrives without a touched point.
-            // Use the nearest part of the actual mesh for hollow tools and handles.
+            // An issued or distant item has no physical palm contact yet.
             var palm=ReceivingPalm(hand) ?? anchor.position;
-            // Only the automatic test sequence lacks a physical pickup point.
             // Sample the outside facing the palm, never the closest face from
             // inside a log. The original world grab and handoff remain exact.
             var inward=visual!=null
@@ -102,7 +103,7 @@ public sealed partial class CoreMod
             float opening=gear.name=="GEAR_Water1000ml"?.13f:.06f;
             channels=Vector3.Max(Vector3.zero,new Vector3(.255f,.285f,.075f)-Vector3.one*opening);
         }
-        if(gear.name=="GEAR_RecycledCan" && CanScoop(gear.m_CookingPotItem)){
+        if(UsesCookingCanGrip(gear)){
             // Preserve a free rim/bottom pickup. A normal side grip uses
             // the wider can finger pose without rotating the vessel.
             var inward=visual.PoseRenderer.transform.TransformDirection(visual.NativePalmNormal).normalized;

@@ -16,6 +16,8 @@ public sealed partial class CoreMod
             || gear.NonInteractive || gear.m_InPlayerInventory
             || !gear.gameObject.activeSelf
             || gear.transform.IsChildOf(GameManager.GetPlayerObject().transform)) return;
+#if !WINTERMUTE
         gear.InitializeInteraction();
+#endif
     }
 }

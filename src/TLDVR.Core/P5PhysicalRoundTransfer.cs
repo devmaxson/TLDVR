@@ -21,7 +21,11 @@ public sealed partial class CoreMod
         // or same-frame save. Original GearManager performs world/save removal.
         ammo.gameObject.SetActive(false);
         try{CompleteHeldPhysicalItemNativeStow(hand,ammo,id);}
+#if WINTERMUTE
+        finally{hand.Clear();GearManager.DestroyGearObject(ammo.gameObject);}
+#else
         finally{hand.Clear();GearManager.DestroyGearObject(ammo);}
+#endif
         if(inventory.GetAmmoAvailableForWeapon(s.Gear)!=stock)
             throw new InvalidOperationException("Physical cartridge transfer changed unrelated Backpack ammunition");
         return condition;

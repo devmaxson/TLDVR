@@ -18,7 +18,11 @@ public sealed partial class CoreMod
             // native eligibility boundary used after a real world spawn/drop.
             // Newly created rounds otherwise miss scene-admission normalization
             // and reach the physical contact gate at188mm rather than94mm.
+#if !WINTERMUTE
             _harmony.Patch(typeof(GearItem).GetMethod("InitializeInteraction",Type.EmptyTypes),
+#else
+            _harmony.Patch(typeof(GearItem).GetMethod("Awake",BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public,null,Type.EmptyTypes,null),
+#endif
                 postfix:new HarmonyMethod(typeof(CoreMod).GetMethod(nameof(P5RifleWorldRoundInitialized),BindingFlags.Static|BindingFlags.NonPublic)));
             LoggerInstance.Msg("P5-AMMO-WORLD native-initialize-boundary installed=True existingProfile=True contactThresholdWrites=False");
         }catch(Exception e){P5RifleWorldRoundFault(e);}

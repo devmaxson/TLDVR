@@ -4,6 +4,7 @@ using UnityEngine;
 namespace TLDVR.Core;
 public sealed partial class CoreMod
 {
+#if !WINTERMUTE
     // Do not turn the trade box into a Container. Keep the selected trade
     // and its grid alive until the game accepts the original reward action.
     private Renderer rewardScreen;
@@ -33,6 +34,11 @@ public sealed partial class CoreMod
         return gear;
     }
 
+#else
+    // No Survival exchange interface in this binary.
+    private bool CanWalkAtBox => false;
+    private bool HasRewardView => false;
+#endif
     // The trade grid remains the sole owner of its contents. During physical
     // pickup only, allow the two native movement reads past its cached menu
     // flag. Keep the engine's own collision, pause and control-mode checks.
@@ -61,6 +67,7 @@ public sealed partial class CoreMod
             }
             return;
         }
+#if !WINTERMUTE
         if(!app.CanWalkAtBox || app.rewardScreen.enabled || app.catchView==null ||
             !InterfaceManager.s_IsOverlayActive || GameManager.m_IsPaused || GameManager.ControlsLocked())return;
         if(InterfaceManager.GetPanel<Panel_ExchangeBox>()?.IsEnabled()!=true ||
@@ -68,11 +75,13 @@ public sealed partial class CoreMod
             GameManager.GetPlayerManagerComponent()?.GetControlMode()!=PlayerControlMode.Normal)return;
         __state=true;
         InterfaceManager.s_IsOverlayActive=false;
+#endif
     }
     private static Exception EndPhysicalWalk(bool __state,Exception __exception){
         if(__state)InterfaceManager.s_IsOverlayActive=true;
         return __exception;
     }
+#if !WINTERMUTE
     private bool ProcessReward(){
         if(!IsGameObjectActive(_menuQuad) || _inspectModeActive || _xrWorldCamera==null){
             rewardBlocked=false;
@@ -142,4 +151,5 @@ public sealed partial class CoreMod
             return false;
         }
     }
+#endif
 }

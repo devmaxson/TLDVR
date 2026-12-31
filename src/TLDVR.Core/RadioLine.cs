@@ -1,3 +1,4 @@
+#if !WINTERMUTE
 using Il2Cpp;
 using Il2CppTLD.Trader;
 using UnityEngine;
@@ -61,3 +62,4 @@ public sealed partial class CoreMod
         if(!radioLine.Root.activeSelf) radioLine.Root.SetActive(true);
     }
 }
+#endif

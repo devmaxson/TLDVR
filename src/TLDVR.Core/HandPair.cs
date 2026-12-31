@@ -42,7 +42,15 @@ public sealed partial class CoreMod
     private bool TrialHandActorMatches(MotionHandVisual hand, string gear)
     {
         string asset = P5NeutralSource(hand.SkinSource?.Source)?.Asset;
+#if WINTERMUTE
+        string gender = TLDVR.Core.WintermutePlayer.CurrentVoice == Il2Cpp.VoicePersona.Female ? "f" : "m";
+        // Pre-addressables 2.25, verified when baking the split wrist.
+        if(hand.IsBareHand && string.IsNullOrEmpty(gear) &&
+            ((hand.LegacyWillWrist && gender=="m") || (hand.LegacyAstridWrist && gender=="f")))
+            return true;
+#else
         string gender = Il2Cpp.PlayerManager.m_VoicePersona == Il2Cpp.VoicePersona.Female ? "f" : "m";
+#endif
         if (hand.IsBareHand || gear == "GEAR_BasicGloves")
         {
             string source = hand.IsBareHand ? "BareHands" : "BasicGloves";
@@ -89,7 +97,11 @@ public sealed partial class CoreMod
         if(!trialEnabled || trialFault || !_p5NeutralHandBundle || _p5NeutralHandAssetNames==null)
             return null;
         try{
+#if WINTERMUTE
+            var actor = TLDVR.Core.WintermutePlayer.CurrentVoice == Il2Cpp.VoicePersona.Female ? "f" : "m";
+#else
             var actor = Il2Cpp.PlayerManager.m_VoicePersona == Il2Cpp.VoicePersona.Female ? "f" : "m";
+#endif
             var suffix = $"/fph_barehands_{actor}.prefab";
             var path = _p5NeutralHandAssetNames.SingleOrDefault(p => p.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
             if(path==null)return null;
@@ -105,7 +117,11 @@ public sealed partial class CoreMod
         var active = CaptureTrialHandPair();
         if (active == null || trialWarmupAttempted == active.Hands[0]) return;
         trialWarmupAttempted = active.Hands[0];
+#if WINTERMUTE
+        var actor = TLDVR.Core.WintermutePlayer.CurrentVoice == Il2Cpp.VoicePersona.Female ? "f" : "m";
+#else
         var actor = Il2Cpp.PlayerManager.m_VoicePersona == Il2Cpp.VoicePersona.Female ? "f" : "m";
+#endif
         string suffix = active.Hands[0].IsBareHand
             ? $"/fph_basicgloves_{actor}.prefab" : $"/fph_barehands_{actor}.prefab";
         try

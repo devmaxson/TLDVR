@@ -49,6 +49,15 @@ internal sealed class WoodMatchFxPose
         _rotationInProp = Quaternion.Inverse(sourceProp.rotation) * hook.rotation;
     }
 
+    internal void Extinguish()
+    {
+        if(!Hook)return;
+        try{
+            foreach(var particles in Hook.GetComponentsInChildren<ParticleSystem>(true))
+                if(particles)particles.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
+        }catch{ /* Native putout must still run. */ }
+    }
+
     internal void Follow(Transform heldProp)
     {
         if (Hook == null || heldProp == null) return;

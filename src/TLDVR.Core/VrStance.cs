@@ -28,7 +28,8 @@ public sealed partial class CoreMod
     };
     private string[] VrStanceText()=>StanceLabels[vrWords.Tag];
     
-    private void ApplyEyeReference(){
+    private void ApplyEyeReference(bool retainRebase=false){
+        if(!retainRebase){pendingFloor=default;priorStandingEye=priorStandingOrigin=0;standingSamples=default;}
         _trialFloorSpace=-1;trialFloorPending=false;trialHeightLoaded=false;
         float eye=vrPrefs.ReferenceMm>0?vrPrefs.ReferenceMm*.001f:InputTracking.GetLocalPosition(XRNode.CenterEye).y;
         if(!float.IsFinite(eye)||eye<.60f||eye>2.25f)return;
@@ -36,6 +37,8 @@ public sealed partial class CoreMod
             if(_titleAligned)_titleOrigin.y=eye;
             return;
         }
+        if(!retainRebase || vrPrefs.Seated || vrPrefs.ReferenceMm==0)spaceLift=0;
+        else eye-=spaceLift;
         _trackingOriginPosition.y=eye;
         trialHeight=eye;trialHeightLoaded=true;
         trialStickBaseReady=false;

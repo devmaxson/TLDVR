@@ -1,3 +1,4 @@
+#if !STORY
 using System;
 using System.IO;
 using System.Linq;
@@ -115,3 +116,5 @@ public sealed partial class CoreMod
         }catch(Exception e){MelonLogger.Warning("VR-BOOT native index fallback: "+e.Message);return true;}
     }
 }
+
+#endif

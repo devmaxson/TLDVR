@@ -13,6 +13,9 @@ public sealed partial class CoreMod
             finalizer:new HarmonyMethod(typeof(CoreMod),nameof(P5NativeLoadingExit)));
         _harmony.Patch(AccessTools.Method(typeof(InputManager),"AnyButtonsOrKeysPressed"),
             postfix:new HarmonyMethod(typeof(CoreMod),nameof(P5NativeLoadingAnyKey)));
+#if !STORY
+        try{InstallTrailGuide();}catch(Exception ex){LoggerInstance.Warning("Optional survival guide unavailable: "+ex.Message);}
+#endif
     }
     private static void P5NativeLoadingEnter(Panel_Loading __instance,out Panel_Loading __state)
     {

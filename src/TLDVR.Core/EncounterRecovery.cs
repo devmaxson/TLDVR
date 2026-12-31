@@ -21,7 +21,11 @@ public sealed partial class CoreMod
         if(!recoveryLow)return;
         recoveryLow=false;
         var pm=GameManager.GetPlayerManagerComponent();
+#if !WINTERMUTE
         if(!_sessionFocused || pm==null || _fallOwner==null || _fallOwner.IsPlayerDeadOrDying())return;
+#else
+        if(!_sessionFocused || pm==null || _fallOwner==null || pm.PlayerIsDead())return;
+#endif
         recoveryPlayer=pm.GetInstanceID();
         recoveryDeadline=Time.unscaledTime+3f;
     }
@@ -86,7 +90,11 @@ public sealed partial class CoreMod
         }
         _encounterFacing=true;
         _encounterDisplayOffset=Vector3.zero;
+#if !WINTERMUTE
         _fallFeline=owner.InStruggleWithCougar();
+#else
+        _fallFeline=false; // Cougar encounters do not exist in this build.
+#endif
         _fallWolf=owner.InStruggleWIthWolf();
         _fallBear=owner.InStruggleWIthBear();
         _fallMoose=owner.InStruggleWithMoose();
