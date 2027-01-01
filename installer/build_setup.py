@@ -34,7 +34,7 @@ def main():
     parser.add_argument('--loader-archive', type=Path)
     parser.add_argument('--private-qa', action='store_true')
     args = parser.parse_args()
-    if not re.fullmatch(r'\d+\.\d+\.\d+', args.version):
+    if not re.fullmatch(r'\d+\.\d+\.\d+(?:\.\d+)?', args.version):
         raise ValueError('Invalid version')
     args.out.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(args.payload) as archive:
@@ -81,7 +81,7 @@ def main():
                           '/resource:'+str(dependency_file.resolve())+',TLDVR.Dependencies'])
     rows = json.loads(args.history.read_text('utf8')) if args.history else []
     for row in rows:
-        if len(row) != 5 or not re.fullmatch(r'\d+\.\d+\.\d+', row[1]):
+        if len(row) != 5 or not re.fullmatch(r'\d+\.\d+\.\d+(?:\.\d+)?', row[1]):
             raise ValueError('Invalid previous version record')
         for value in (row[0], row[2], row[3], row[4]):
             hexsha(value)
@@ -89,16 +89,18 @@ def main():
 
     generated = args.out / 'generated'
     generated.mkdir(exist_ok=True)
+    file_version = args.version + ('.0' if args.version.count('.') == 2 else '')
     sources = []
     for name in ('Setup.cs','SetupPage.cs','SetupFrame.cs','Marke.cs','WindowsIntegration.cs','LocalState.cs','LocalGenerator.cs','Localization.cs'):
         text = (HERE / name).read_text('utf-8-sig')
+        text = text.replace('@VERSION@.0', file_version)
         for field, value in tags.items():
             text = text.replace(field, value)
         path = generated / name
         path.write_text(text, 'utf8')
         sources.append(str(path.resolve()))
     manifest_path=generated/'App.manifest'
-    manifest_path.write_text((HERE/'App.manifest').read_text('utf8').replace('version="0.9.0.0"',f'version="{args.version}.0"'),'utf8')
+    manifest_path.write_text((HERE/'App.manifest').read_text('utf8').replace('version="0.9.0.0"',f'version="{file_version}"'),'utf8')
     csc = Path(os.environ['WINDIR']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     command = [str(csc), '/nologo', '/target:winexe', '/platform:x64', '/codepage:65001', '/optimize+', '/debug-',
                '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll', '/r:System.Drawing.dll',

@@ -23,7 +23,8 @@ public sealed partial class CoreMod
         practiceSeconds=120;
         inventoryWait=0;
         fieldIndex=0;
-        if(!guideWaiting && guideHasPack)lesson.Begin();
+        guideWaiting=true;
+        fieldAge=0;
         BeginFirstFind();
     }
 
@@ -45,6 +46,7 @@ public sealed partial class CoreMod
 
     private void UpdateEquipment(){
         if(practiceSlot==null)return;
+        if(packFailed){EndPractice();return;}
         if(!PackAvailable || !Application.isFocused || _handRadialSide!=0){
             if(fieldGuide && guideRoot)guideRoot.SetActive(false);
             return;
@@ -71,10 +73,9 @@ public sealed partial class CoreMod
                 return;
             }
             if(SaveGameSystem.GetCurrentSaveName()!=practiceSlot){EndPractice();return;}
-            ReadTrailInventory(true);
+            ReadTrailInventory();
             if(guideHasPack)lesson.Begin();
-            fieldIndex=guideHasPack?4:3;
-            if(guidePages.Length<=fieldIndex+1)return;
+            if(guidePages.Length==0)return;
             fieldGuide=true;
             var hud=InterfaceManager.GetPanel<Panel_HUD>();
             if(hud && hud.m_InspectMode_Title)CreateTrailGuide(null);
@@ -88,11 +89,11 @@ public sealed partial class CoreMod
             return;
         }
         var eye=_xrWorldCamera.transform;
-        if(fieldAge>0 && equipment.Done(guidePages.Topic)){
+        if(guidePages.Index!=0 && equipment.Done(guidePages.Topic)){
             LoggerInstance.Msg("Survival practice completed "+guidePages.Topic);
-            fieldAge=0;
         }
-        if(fieldAge==0){
+        if(guidePages.Index==0 || equipment.Done(guidePages.Topic)){
+            fieldAge=0;
             if(SaveGameSystem.GetCurrentSaveName()!=practiceSlot){EndPractice();return;}
             if(!equipment.SelectNext(ref guidePages,ref fieldIndex)){FinishEquipment();return;}
             LoggerInstance.Msg("Survival starting equipment hint "+guidePages.Topic+" illustrated="+(guideRoot!=null));
@@ -106,6 +107,12 @@ public sealed partial class CoreMod
                 guideRoot.transform.localScale=Vector3.one*.00065f;
             }
         }
+        // Visibility is time-limited. Only the matching gameplay event can
+        // complete this lesson. Stay out of the way while the player explores.
+        if(fieldAge>=6.4f){
+            if(guideRoot)guideRoot.SetActive(false);
+            return;
+        }
         if(guideRoot){
             guideRoot.SetActive(true);
             var fade=Mathf.SmoothStep(0,1,fieldAge*4)*Mathf.SmoothStep(0,1,(6.4f-fieldAge)*4);
@@ -115,6 +122,5 @@ public sealed partial class CoreMod
         }
         if(guidePages.Topic==5 && wrap.Active && !wrap.Completed)return;
         fieldAge+=dt;
-        if(fieldAge>=6.4f)fieldAge=0;
     }
 }

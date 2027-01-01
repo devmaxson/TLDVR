@@ -9,33 +9,32 @@ public sealed partial class CoreMod
     private readonly UITexture[] spokes=new UITexture[8];
     private Texture2D dotInk;
 
-    // Trigger is a native shortcut past the quote. The left trigger is also
-    // the confirmation input for stick selection. Reserve it on that card only.
-    private bool ConfirmingPracticeWheel=>guideOwner && guidePage && guidePage.activeInHierarchy &&
-        !fieldGuide && guideClosing<0 && guidePages.Topic==11 && vrPrefs.RadialStick;
+    // Keep XR triggers away from the quote while an exercise owns input.
+    // The opening invitation and the final native continue remain available.
+    private bool PractisingAtQuote=>guideOwner && guidePage && guidePage.activeInHierarchy &&
+        !fieldGuide && (guideClosing>=0 || guidePages.Index>0);
 
     private TrailActions.Input ReadRehearsal(bool focus,bool left,bool right,float now){
         int topic=guidePages.Topic;
         if(!focus){rehearsal=default;return TrailActions.Input.Wait;}
-        if(topic is not (1 or 2 or 4 or 6 or 9 or 11))return TrailActions.Input.Navigate;
+        if(topic==0)return TrailActions.Input.Wait;
         TryGetPresentationHeadPose(out var head,out var orientation);
         var flat=Quaternion.Inverse(Quaternion.Euler(0,orientation.eulerAngles.y,0));
         if(!rehearsal.Open)wheelProjection=flat;
         var wheel=wheelProjection*_leftControllerLocalPosition;
         var l=flat*(_leftControllerLocalPosition-head);
         var r=flat*(_rightControllerLocalPosition-head);
-        var pos=left?l:r;
-        bool shoulder=SatchelLayout.Shoulder(right,pos.x,pos.y,pos.z);
         var stick=_leftControllerStick.normalized*vrPrefs.StickMagnitude(_leftControllerStick.magnitude,topic==1?.16f:.22f);
         return rehearsal.Read(topic,focus,_leftControllerTracked,_rightControllerTracked,
             left,right,_leftSecondaryButton.Held,_leftTriggerHeld,vrPrefs.RadialStick,
-            stick.x,stick.y,_rightControllerStick.x,wheel.x,wheel.y,l.y,r.y,pos.z,shoulder,now);
+            stick.x,stick.y,_rightControllerStick.x,wheel.x,wheel.y,l.y,r.y,now);
     }
 
     private void PaintWheel(float fade,float pulse){
-        // Keep both navigation grips visible. The centre shows the actual
-        // left secondary binding, then the eight practice sectors on press.
-        KeyCue(0,1,fade);KeyCue(1,1,fade);
+        // The bound button is the only cue until a stick selection needs
+        // steering or confirmation. Neither grip navigates the guide.
+        KeyCue(0,rehearsal.Sector<0?4:2,vrPrefs.RadialStick && rehearsal.Open?fade:0);
+        KeyCue(1,1,0);
         if(rehearsal.Open && !dotInk){
             const int size=32;
             var ink=new Color[size*size];

@@ -71,11 +71,11 @@ The controls below use Quest button names. Your OpenXR bindings may be different
 
 **Learning the controls**
 
-When starting a new Survival game, squeeze either **Grip** at the loading screen to open the guide. Press **Trigger** at the opening prompt to skip it. Tap **Left Grip** to go back or **Right Grip** to move on.
+When starting a new Survival game, squeeze either **Grip** at the loading screen to start the optional guide. Press **Trigger** at the opening prompt to skip it.
 
-Try the controls as you go. Move a stick on the movement page or hold **Grip** on the pickup page. On the radial menu page, hold the button shown, move your left hand towards a dot and release. If you use **Stick**, tap the button, point the left stick at a dot and squeeze **Left Trigger**. This practice wheel won't use anything from your inventory.
+Complete each exercise to continue. Move a stick, hold **Grip** to practise picking something up, then choose an option on the practice wheel. For **Hand**, hold the button shown, move your left hand towards a dot and release the button. For **Stick**, tap the button, point the left stick at a dot and squeeze **Left Trigger**. The practice wheel won't use anything from your inventory. For climbing, raise one hand, hold **Grip** and pull down. Press **Trigger** at the final prompt to start playing.
 
-After you start playing, the guide checks your starting gear. Completing an exercise moves you on to the next hint. If you leave a hint alone, it fades on its own. Practice ends after two minutes of play at the latest.
+The guide checks your gear after you spawn. If your pack has items you can take out, draw it from your left shoulder and pull it in front of you. Follow the prompts on the pack. You don't need the Technical Backpack upgrade. Hints fade to keep your view clear. Only the matching action completes an exercise. Practice ends after two minutes of play at the latest.
 
 **Distance grab and backpack**
 

@@ -37,7 +37,7 @@ public sealed partial class CoreMod
         c.SampleMotionControllerInput();
         bool right=c._rightControllerTracked&&c._rightTriggerPressedThisFrame;
         bool left=c._leftControllerTracked&&c._leftTriggerPressedThisFrame;
-        if(left && c.ConfirmingPracticeWheel)left=false;
+        if(c.PractisingAtQuote)return;
         if(!right&&!left)return;
         __result=true;c._p5LoadingInputFrame=Time.frameCount;c._p5LoadingInputEdges++;
         // The selection belongs to the native loading screen. Preserve Held

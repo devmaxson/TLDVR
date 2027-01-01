@@ -7,6 +7,7 @@ internal struct PackLesson
     internal Stage Current { get; private set; }
     private int item;
     private float remaining;
+    internal static bool Ready(bool visible,bool closing,float open)=>visible && !closing && open>=.86f;
     internal void Begin(){Current=Stage.Shoulder;item=0;remaining=120;}
     internal void Tick(float dt,bool open,bool stillHeld)
     {

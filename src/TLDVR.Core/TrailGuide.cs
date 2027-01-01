@@ -11,7 +11,7 @@ public sealed partial class CoreMod
     private UITexture guideSign,guideMotion;
 
     private bool guideOpening;
-    private UILabel guideHeading,guideIndex,guideBody,guideFooter,guideCue;
+    private UILabel guideHeading,guideIndex,guideBody,startPrompt,guideCue;
     private Transform enlarged;
     private Vector3 nativeSize;
     private readonly Texture2D[] guideArt=new Texture2D[12];
@@ -46,7 +46,7 @@ public sealed partial class CoreMod
         }catch(Exception e){c.LoggerInstance.Warning("Guide setup skipped: "+e.Message);}
     }
 
-    private UILabel guideLeft;
+    private UILabel skipPrompt;
     private readonly UILabel[] guideFallback=new UILabel[2];
     private UITexture guideCurtain;
     private float guideClosing=-1;
@@ -94,12 +94,16 @@ public sealed partial class CoreMod
             guideMotion.depth=6;
             MotionArt(page==3 && guideOnlyCan?19:page==8 && !guideOnlyCan?3:page);
         }
-        guideLeft.text=page==0?w[27]:guidePages.Index==1?w[28]:w[29];
-        guideFooter.text=page==0?w[30]:guidePages.Index==guidePages.Length?w[31]:w[32];
-        float x=page==0?271:306,y=page==0?-303:-261;
-        guideLeft.transform.localPosition=new Vector3(-x,y,0);
-        guideFooter.transform.localPosition=new Vector3(x,y,0);
-
+        // Only the optional invitation has buttons. Exercise cards have
+        // no navigation controls, including when a device icon is missing.
+        skipPrompt.gameObject.SetActive(page==0);
+        startPrompt.gameObject.SetActive(page==0);
+        if(page==0){
+            skipPrompt.text=w[27];
+            startPrompt.text=w[30];
+            skipPrompt.transform.localPosition=new Vector3(-271,-303,0);
+            startPrompt.transform.localPosition=new Vector3(271,-303,0);
+        }
         guideMotion.alpha=0;
         foreach(var k in guideFallback)if(k)k.alpha=0;
     }
@@ -157,8 +161,8 @@ public sealed partial class CoreMod
         guideHeading=Words(card,"Heading",49,245,65,snow);
         guideSign=Picture(card,"Illustration",944,384,-106,3);
         guideBody=Words(card,"Instructions",38,152,109,snow);
-        guideLeft=Words(card,"Previous",31,-202,64,amber);guideLeft.width=487;
-        guideFooter=Words(card,"Controls",31,-202,64,amber);guideFooter.width=487;
+        skipPrompt=Words(card,"Skip guide",31,-202,64,amber);skipPrompt.width=487;
+        startPrompt=Words(card,"Start guide",31,-202,64,amber);startPrompt.width=487;
         guideKey=Words(card,"Wheel key",60,-86,104,amber);guideKey.width=290;
         guideDisc=Picture(card,"Wheel button",130,130,-86,6);
         guideMotion=Picture(card,"Movement",284,284,-106,6);
@@ -168,8 +172,8 @@ public sealed partial class CoreMod
         }
         StartIllustrations();
         if(fieldGuide){
-            guideLeft.gameObject.SetActive(false);
-            guideFooter.gameObject.SetActive(false);
+            skipPrompt.gameObject.SetActive(false);
+            startPrompt.gameObject.SetActive(false);
             guideIndex.gameObject.SetActive(false);
             guideCue.gameObject.SetActive(false);
             return;
@@ -221,7 +225,7 @@ public sealed partial class CoreMod
             int previousPage=guidePages.Index;
             if(guideClosing>=0){
                 float elapsed=now-guideClosing;
-                guideSign.alpha=guideMotion.alpha=guideHeading.alpha=guideIndex.alpha=guideFooter.alpha=guideLeft.alpha=guideBody.alpha=Mathf.SmoothStep(1,0,elapsed*6);
+                guideSign.alpha=guideMotion.alpha=guideHeading.alpha=guideIndex.alpha=startPrompt.alpha=skipPrompt.alpha=guideBody.alpha=Mathf.SmoothStep(1,0,elapsed*6);
                 guideCurtain.alpha=guideCue.alpha=1;
                 guideKey.alpha=guideDisc.alpha=guideSign.alpha;
                 foreach(var k in guideFallback)if(k)k.alpha=Mathf.Min(k.alpha,guideSign.alpha);
@@ -236,21 +240,16 @@ public sealed partial class CoreMod
                 guidePages.Step(false,false,false,Time.frameCount);
                 return;
             }
+            if(guidePages.Finished)return;
             bool focused=_sessionFocused && (_leftControllerTracked || _rightControllerTracked);
             var input=ReadRehearsal(focused,left,right,now);
-            bool pulseRight=input==TrailActions.Input.Next
-                ? guidePages.Topic==1?Mathf.Abs(_rightControllerStick.x)>=.4f:rehearsal.RightHand
-                :right;
-            if(input==TrailActions.Input.Next){left=false;right=true;}
-            if(input==TrailActions.Input.Back){left=true;right=false;}
-            if(input==TrailActions.Input.Wait){left=right=false;}
-            if(guidePages.Step(focused,left,right,Time.frameCount)){
+            bool success=input==TrailActions.Input.Completed;
+            bool pulseRight=previousPage==0?right:
+                guidePages.Topic==1?Mathf.Abs(_rightControllerStick.x)>=.4f:rehearsal.RightHand;
+            if(guidePages.Step(focused,left,right,Time.frameCount,success)){
                 guideOpening=false;
-                if(previousPage==0){
-                    if(practiceSlot!=null)EndPractice();
-                    ReadTrailInventory();
-                }
-                if(previousPage==guidePages.Length && right && guidePages.Index==0){
+                if(guidePages.Finished){
+                    LoggerInstance.Msg("Survival guide exercises complete");
                     StartPractice();
                 }
                 guideCurtain.alpha=1;
@@ -263,7 +262,7 @@ public sealed partial class CoreMod
             // The native quote remains below the black tutorial card. Fading
             // the entire panel would flash the old landscape on every step.
             float fade=Mathf.SmoothStep(.18f,1f,age*5);
-            guideSign.alpha=guideHeading.alpha=guideIndex.alpha=guideLeft.alpha=guideFooter.alpha=guideBody.alpha=guideCue.alpha=fade;
+            guideSign.alpha=guideHeading.alpha=guideIndex.alpha=skipPrompt.alpha=startPrompt.alpha=guideBody.alpha=guideCue.alpha=fade;
             if(guidePage.activeSelf)AnimateGuide(age);
         }catch(Exception ex){
             guideBlocked=true;
@@ -286,11 +285,12 @@ public sealed partial class CoreMod
             PaintWheel(guideSign.alpha,pulse);
             return;
         }
-        bool release=Mathf.Repeat(Mathf.Max(0,age-.13f),6.1f)>3.05f;
+        bool release=shownPage!=4 && Mathf.Repeat(Mathf.Max(0,age-.13f),6.1f)>3.05f;
         if(shownPage==7 && release)t=1-t;
+        if(shownPage==4)t=Mathf.SmoothStep(0,1,(Mathf.Max(0,age-.13f)-.28f)/1.69f);
         if(shownPage is 4 or 9 or 10){
             int id=shownPage switch{
-                4=>release?11:4,10=>release?14:10,
+                4=>4,10=>release?14:10,
                 _=>release?(shoulderArt==13?9:shoulderArt+1):shoulderArt
             };
             MotionArt(id);
@@ -317,8 +317,8 @@ public sealed partial class CoreMod
         // before reversing, so the wrist never resets in a single frame.
         var highlight=shownPage switch {1=>4,3 or 7=>2,_=>1};
         var a=guideSign.alpha;
-        KeyCue(0,shownPage==0?2:highlight,shownPage==9?(fieldGuide?0:.62f*a):a);
-        KeyCue(1,shownPage==0?1:highlight,shownPage is 4 or 10?(fieldGuide?0:.62f*a):a);
+        KeyCue(0,shownPage==0?2:highlight,shownPage==9?0:a);
+        KeyCue(1,shownPage==0?1:highlight,shownPage is 4 or 10?0:a);
         var layer=guideMotion.transform;
         layer.localPosition=new Vector3((x-530)*.89f,-106+(216-y)*.89f,0);
         layer.localRotation=Quaternion.Euler(0,0,tilt);
@@ -343,9 +343,9 @@ public sealed partial class CoreMod
         if(guideButton)Object.Destroy(guideButton);
         guideButton=null;guideButtonName=null;guideKey=null;guideDisc=null;
         guideOpening=false;guideMotion=null;
-        guideClosing=-1;guideCurtain=null;guideLeft=null;
+        guideClosing=-1;guideCurtain=null;skipPrompt=null;
         for(int i=0;i<guideLayers.Length;i++){if(guideLayers[i])Object.Destroy(guideLayers[i]);guideLayers[i]=null;}
-        guideSign=null;guideHeading=guideBody=guideFooter=guideIndex=guideCue=null;
+        guideSign=null;guideHeading=guideBody=startPrompt=guideIndex=guideCue=null;
         for(int i=0;i<guideArt.Length;i++){if(guideArt[i])Object.Destroy(guideArt[i]);guideArt[i]=null;}
         if(groundMist){
             if(_p5LoadingBackdrop)_p5LoadingBackdrop.GetComponent<MeshRenderer>().sharedMaterial=_p5LoadingBackdropMaterial;

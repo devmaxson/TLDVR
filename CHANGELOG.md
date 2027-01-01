@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.3 Hotfix 1 (0.9.3.1)
+
+- The Survival tutorial advances when you complete an exercise
+- The radial menu waits for you to choose an option
+- Controller hints now show the controls used for each exercise
+- Backpack practice starts after you spawn with items you can take out
+- Letting a hint fade no longer skips the exercise
+
+### Known issues in 0.9.3.1
+
+- Opening the Journal can still freeze the image in your headset while the game keeps running. I would avoid the Journal for now
+- Thick gloves can hide where your fingers meet the ears or legs of a stunned animal
+- Some of the new interactions have only been tested in the simulator
+
 ## 0.9.4
 
 - The Survival tutorial now moves on when you practise a movement or complete a selection on the radial menu

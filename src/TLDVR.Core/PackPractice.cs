@@ -20,10 +20,11 @@ public sealed partial class CoreMod
     {
         if(lessonFailed || viewOnly || practiceSlot==null)return;
         UpdateEquipment();
-        if(awaitingWorld || !PackAvailable || (fieldGuide && satchel==null && lesson.Current==PackLesson.Stage.Shoulder))return;
+        if(awaitingWorld || !PackAvailable || !Application.isFocused || _handRadialSide!=0)return;
         if(lesson.Current==PackLesson.Stage.Inactive)return;
         var pack=satchel;
-        bool open=pack is {Visible:true,Closing:false,Open:>=.86f};
+        bool open=pack!=null && PackLesson.Ready(pack.Visible,pack.Closing,pack.Open);
+        if(open && lesson.Current==PackLesson.Stage.Shoulder)PracticeCompleted(4);
         bool holding=false;
         if(lesson.Current==PackLesson.Stage.Return){
             var a=_leftPhysicalGrab?.HeldItem;
@@ -69,7 +70,7 @@ public sealed partial class CoreMod
     {
         var w=TrailText.For(Localization.Language);
         string text=lesson.Current switch {
-            PackLesson.Stage.Take when pack.Items.Any(x=>x!=null)=>w[39],
+            PackLesson.Stage.Take when pack.Items.Any(x=>x!=null) || pack.Rails.Any(x=>x!=null)=>w[39],
             PackLesson.Stage.Take=>w[40],
             PackLesson.Stage.Return=>w[41],
             PackLesson.Stage.Close=>w[42],

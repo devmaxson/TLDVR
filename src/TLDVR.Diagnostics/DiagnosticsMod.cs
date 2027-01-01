@@ -5,7 +5,7 @@ using MelonLoader.Utils;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-[assembly: MelonInfo(typeof(TLDVR.Diagnostics.DiagnosticsMod), "TLDVR.Diagnostics", "0.9.4", "devmaxson")]
+[assembly: MelonInfo(typeof(TLDVR.Diagnostics.DiagnosticsMod), "TLDVR.Diagnostics", "0.9.3-hotfix.1", "devmaxson")]
 [assembly: MelonGame("Hinterland", "TheLongDark")]
 
 namespace TLDVR.Diagnostics;

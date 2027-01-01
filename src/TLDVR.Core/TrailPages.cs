@@ -2,42 +2,47 @@ namespace TLDVR.Core;
 
 internal struct TrailPages
 {
-    internal const int Count=11;
-    private byte[] order;
-    internal int Length=>order?.Length??Count;
-    internal int Topic=>Index==0?0:order==null?Index:order[Index-1];
+    // At the loading quote only controller input is real. Inventory lessons
+    // are planned separately, after the player has control of the new save.
+    private static readonly byte[] Exercises={1,2,11,6};
+    private byte[] gear;
+    internal int Length=>(gear??Exercises).Length;
+    internal int Topic=>Index==0?0:(gear??Exercises)[Index-1];
+    internal int Index { get; private set; }
+    internal bool Finished { get; private set; }
+    private bool armed;
+    private int frame;
 
     internal void Plan(bool pack,bool vessel,bool wrap,bool ammunition,bool shoulder,bool light){
-        var pages=new List<byte>{1,2,11};
+        var pages=new List<byte>();
         if(pack)pages.Add(4);
         if(shoulder)pages.Add(9);
         if(light)pages.Add(10);
         if(vessel){pages.Add(8);pages.Add(3);}
         if(wrap)pages.Add(5);
         if(ammunition)pages.Add(7);
-        pages.Add(6);
-        order=pages.ToArray();
-        // Planning happens on the first grip edge, after Step entered page 1.
-        Index=Math.Min(Index,1);
+        this=default;
+        gear=pages.ToArray();
     }
     internal void SelectGear(int slot){
-        if(order==null || slot<0 || slot>=order.Length || order[slot] is 1 or 2 or 4 or 6 or 11)
+        if(gear==null || slot<0 || slot>=gear.Length)
             throw new ArgumentOutOfRangeException(nameof(slot));
         Index=slot+1;
     }
 
-    // Page zero is the untouched native quote with the optional help cue.
-    internal int Index { get; private set; }
-    private bool armed;
-    private int frame;
-    internal bool Step(bool focused,bool left,bool right,int tick)
+    internal bool Step(bool focused,bool left,bool right,int tick,bool completed=false)
     {
         if(!focused){armed=false;return false;}
-        if(!left && !right){armed=true;return false;}
-        if(!armed || tick==frame)return false;
-        armed=false;frame=tick;
-        if(left==right)return false;
-        Index=Index==0?1:(Index+(right?1:-1)+Length+1)%(Length+1);
+        if(gear!=null || Finished || tick==frame)return false;
+        if(Index==0){
+            if(!left && !right){armed=true;return false;}
+            bool start=armed && left!=right;
+            armed=false;
+            if(!start)return false;
+        }else if(!completed)return false;
+        frame=tick;
+        if(Index==Length){Index=0;Finished=true;}
+        else Index++;
         return true;
     }
 }
