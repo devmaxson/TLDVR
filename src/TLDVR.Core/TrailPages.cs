@@ -1,39 +1,34 @@
 namespace TLDVR.Core;
 
+// Only actions that can actually be practised at a new spawn belong here.
+// A cooking vessel is not a fire, a bandage is not an injury and a weapon
+// in the inventory doesn't mean it is already on the right shoulder.
 internal struct TrailPages
 {
-    // At the loading quote only controller input is real. Inventory lessons
-    // are planned separately, after the player has control of the new save.
-    private static readonly byte[] Exercises={1,2,11,6};
-    private byte[] gear;
-    internal int Length=>(gear??Exercises).Length;
-    internal int Topic=>Index==0?0:(gear??Exercises)[Index-1];
+    private byte[] steps;
+    internal int Length=>steps?.Length??0;
+    internal int Topic=>Index==0?0:steps[Index-1];
     internal int Index { get; private set; }
     internal bool Finished { get; private set; }
     private bool armed;
     private int frame;
 
-    internal void Plan(bool pack,bool vessel,bool wrap,bool ammunition,bool shoulder,bool light){
-        var pages=new List<byte>();
+    // TLD also shows a default pack for ordinary inventories. Only a
+    // backpack owned by this survivor qualifies for the equipment lesson.
+    internal static bool CanPractisePack(bool owned,bool unavailable)=>owned && !unavailable;
+
+    internal void Plan(bool pack,bool shoulder,bool light){
+        var pages=new List<byte>{1,2,11};
         if(pack)pages.Add(4);
         if(shoulder)pages.Add(9);
         if(light)pages.Add(10);
-        if(vessel){pages.Add(8);pages.Add(3);}
-        if(wrap)pages.Add(5);
-        if(ammunition)pages.Add(7);
-        this=default;
-        gear=pages.ToArray();
-    }
-    internal void SelectGear(int slot){
-        if(gear==null || slot<0 || slot>=gear.Length)
-            throw new ArgumentOutOfRangeException(nameof(slot));
-        Index=slot+1;
+        steps=pages.ToArray();
     }
 
     internal bool Step(bool focused,bool left,bool right,int tick,bool completed=false)
     {
         if(!focused){armed=false;return false;}
-        if(gear!=null || Finished || tick==frame)return false;
+        if(Finished || tick==frame)return false;
         if(Index==0){
             if(!left && !right){armed=true;return false;}
             bool start=armed && left!=right;
@@ -41,7 +36,7 @@ internal struct TrailPages
             if(!start)return false;
         }else if(!completed)return false;
         frame=tick;
-        if(Index==Length){Index=0;Finished=true;}
+        if(Index>0 && Index==Length){Index=0;Finished=true;}
         else Index++;
         return true;
     }

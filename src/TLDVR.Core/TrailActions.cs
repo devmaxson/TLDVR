@@ -8,16 +8,21 @@ internal struct TrailActions
     private bool ready,neutral,wasKey,wasTrigger,opened;
     private int hand,sector;
     private float fromX,fromY,started;
+    private bool pulled,wasGrip;
+    private float frontSince;
+    internal bool Drawn=>pulled;
+    internal bool Grasped=>hand!=0;
     internal bool Open=>opened;
     internal bool RightHand=>hand>0;
     internal int Sector=>opened?sector:-1;
 
     internal Input Read(int topic,bool focus,bool leftTracked,bool rightTracked,
         bool left,bool right,bool key,bool trigger,bool stickMode,float axisX,float axisY,
-        float turn,float x,float y,float ly,float ry,float now)
+        float turn,float x,float y,float ly,float ry,float now,
+        float lx=0,float lz=0,float rx=0,float rz=0,bool needsTrigger=false)
     {
         if(!focus || (hand<0 && !leftTracked) || (hand>0 && !rightTracked) ||
-           (topic==11 && !leftTracked)){
+           (topic is 4 or 10 or 11 && !leftTracked) || (topic==9 && !rightTracked)){
             this=default;
             return Input.Wait;
         }
@@ -32,7 +37,7 @@ internal struct TrailActions
         }
         if(topic==1 && !left && !right){
             if(stick<.02f && MathF.Abs(turn)<.14f)neutral=true;
-            if(neutral && (stick>=.16f || MathF.Abs(turn)>=.4f))return Input.Completed;
+            if(neutral && ((leftTracked && stick>=.16f) || (rightTracked && MathF.Abs(turn)>=.4f)))return Input.Completed;
         }
         if(topic==11 && !left && !right){
             if(down){
@@ -52,10 +57,36 @@ internal struct TrailActions
                 }
             }
         }
+        if(topic is 4 or 9 or 10){
+            bool rightSide=topic==9;
+            float dx=rightSide?rx:lx,dy=rightSide?ry:ly,dz=rightSide?rz:lz;
+            bool grip=rightSide?right:left;
+            bool fresh=grip && !wasGrip;
+            wasGrip=grip;
+            bool inside=topic switch{
+                4=>SatchelLayout.Shoulder(false,dx,dy,dz),
+                9=>dx is >.085f and <.46f && dy is >-.36f and <.2f && dz is >-.52f and <-.035f,
+                _=>dx is >-.38f and <-.04f && dy is >-.54f and <-.1f && dz is >.025f and <.325f
+            };
+            if(!grip){
+                bool stored=hand!=0 && pulled && inside;
+                hand=0;pulled=false;frontSince=-1;
+                return stored?Input.Completed:Input.Wait;
+            }
+            if(fresh && inside && (!needsTrigger || trigger)){
+                hand=rightSide?1:-1;frontSince=-1;
+            }
+            if(hand==0)return Input.Wait;
+            // Match the pack reveal plane and require one continuous grip.
+            if(dz>(topic==10?.35f:.13f) && dx*dx+dy*dy+dz*dz>.061f){
+                if(frontSince<0)frontSince=now;
+                if(now-frontSince>=.14f)pulled=true;
+            }else frontSince=-1;
+            return topic==4 && pulled?Input.Completed:Input.Wait;
+        }
         if(hand==0 && left!=right){
-            if(topic==2 || (topic==6 && (left?ly:ry)>-.18f)){
+            if(topic==2 && (left?leftTracked:rightTracked)){
                 hand=left?-1:1;
-                fromY=left?ly:ry;
                 started=now;
             }
         }
@@ -65,28 +96,9 @@ internal struct TrailActions
                 if(left || right)ready=false;
                 return Input.Wait;
             }
-            float dy=(hand<0?ly:ry)-fromY;
-            if(topic==2 && now-started>=.29f || topic==6 && dy<=-.14f)
+            if(topic==2 && now-started>=.29f)
                 return Input.Completed;
         }
         return Input.Wait;
-    }
-}
-
-// One bit per real equipment exercise. Remember completions that arrive while
-// a modal or a different hint owns the screen. No inventory or UI references.
-internal struct TrailProgress
-{
-    private int finished;
-    internal void Record(int topic){
-        if(topic is 3 or 4 or 5 or 7 or 8 or 9 or 10)finished|=1<<topic;
-    }
-    internal bool Done(int topic)=>(finished & (1<<topic))!=0;
-    internal bool SelectNext(ref TrailPages pages,ref int cursor){
-        while(cursor<pages.Length){
-            pages.SelectGear(cursor++);
-            if(!Done(pages.Topic))return true;
-        }
-        return false;
     }
 }

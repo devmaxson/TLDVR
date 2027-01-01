@@ -234,7 +234,6 @@ public sealed partial class CoreMod
         }
         if(state==BandageTurns.Signal.Pulse)PulseControllerHaptics(hand.Right,.19f,.032f);
         if(state==BandageTurns.Signal.Complete){
-            PracticeCompleted(5);
             EndWinding();
             HideWrapCue();
             if(stripRoot)stripRoot.SetActive(false);

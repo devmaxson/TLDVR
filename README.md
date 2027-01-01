@@ -73,9 +73,11 @@ The controls below use Quest button names. Your OpenXR bindings may be different
 
 When starting a new Survival game, squeeze either **Grip** at the loading screen to start the optional guide. Press **Trigger** at the opening prompt to skip it.
 
-Complete each exercise to continue. Move a stick, hold **Grip** to practise picking something up, then choose an option on the practice wheel. For **Hand**, hold the button shown, move your left hand towards a dot and release the button. For **Stick**, tap the button, point the left stick at a dot and squeeze **Left Trigger**. The practice wheel won't use anything from your inventory. For climbing, raise one hand, hold **Grip** and pull down. Press **Trigger** at the final prompt to start playing.
+Complete each exercise to continue. Move a stick, hold **Grip** to practise picking something up, then choose an option on the practice wheel. With **Hand** selected, hold the button shown, move your left hand towards a dot and release the button. With **Stick** selected, tap the button, point the left stick at a dot and squeeze **Left Trigger**.
 
-The guide checks your gear after you spawn. If your pack has items you can take out, draw it from your left shoulder and pull it in front of you. Follow the prompts on the pack. You don't need the Technical Backpack upgrade. Hints fade to keep your view clear. Only the matching action completes an exercise. Practice ends after two minutes of play at the latest.
+The guide checks your starting gear while the screen is still dark. Backpack practice only appears if you start with the Technical Backpack. You can still use the standard backpack in VR without the upgrade. The shoulder holster and flashlight exercises only appear if the matching gear is available. These exercises won't use or move anything in your inventory.
+
+After the last exercise, the screen fades into your game. Look at a nearby loose item to see a pickup hint. The hint follows the item you're looking at and ends when you pick something up or after two minutes of play.
 
 **Distance grab and backpack**
 

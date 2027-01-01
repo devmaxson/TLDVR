@@ -61,7 +61,7 @@ public sealed partial class CoreMod
         guidePage.SetActive(true);
         if(!guideOpening && page==0){
             guideClosing=guideChange;
-            guideCue.text=w[35];
+            guideCue.gameObject.SetActive(false);
             guideCue.transform.localPosition=Vector3.up*246;
             return;
         }
@@ -71,14 +71,13 @@ public sealed partial class CoreMod
         for(int i=0;i<2;i++)keyColumns[i]=KeyColumn(i==1);
         foreach(var part in figure)if(part)part.alpha=0;
         guideMotion.transform.localScale=Vector3.one;
-        if(!fieldGuide && !enlarged){
+        if(!enlarged){
             enlarged=_menuQuad.transform;
             nativeSize=enlarged.localScale;
             enlarged.localScale=new Vector3(nativeSize.x*1.52f,nativeSize.y*1.52f,nativeSize.z);
         }
         guideHeading.text=w[page];
-        guideBody.text=page==11?"":page==2 && vrPrefs.DistanceGrab?w[23]:w[12+page];
-        if(page==4 && guidePackTrigger)guideBody.text=w[34];
+        guideBody.text=page==11?"":w[12+page];
         guideCue.text=w[26];
         guideIndex.text=page==0?"":guidePages.Index+"  /  "+guidePages.Length;
         bool wheel=page==11;
@@ -92,7 +91,7 @@ public sealed partial class CoreMod
             guideSign.mainTexture=guideArt[page];
             guideSign.depth=page==7?5:3;
             guideMotion.depth=6;
-            MotionArt(page==3 && guideOnlyCan?19:page==8 && !guideOnlyCan?3:page);
+            MotionArt(page);
         }
         // Only the optional invitation has buttons. Exercise cards have
         // no navigation controls, including when a device icon is missing.
@@ -110,13 +109,13 @@ public sealed partial class CoreMod
 
     private void CreateTrailGuide(Panel_Loading panel)
     {
-        var src=fieldGuide?InterfaceManager.GetPanel<Panel_HUD>().m_InspectMode_Title:panel.m_ContinueLabel;
+        var src=panel.m_ContinueLabel;
         var camera=_desktopUiCamera;
-        if(!src || (!src.bitmapFont && !src.trueTypeFont) || (!fieldGuide && !camera))throw new InvalidOperationException("No loading font/camera");
-        int layer=fieldGuide?VrUiLayer:MenuCaptureLayer;
+        if(!src || (!src.bitmapFont && !src.trueTypeFont) || (!camera))throw new InvalidOperationException("No loading font/camera");
+        int layer=MenuCaptureLayer;
         guideRoot=new GameObject("TLDVR-Survival-Guide"){layer=layer};
         var t=guideRoot.transform;
-        if(!fieldGuide){
+        {
             var owner=panel.transform;
             t.SetParent(owner,false);
             float z=camera.WorldToViewportPoint(owner.position).z;
@@ -125,7 +124,7 @@ public sealed partial class CoreMod
             t.localPosition=Local(.5f,.5f);t.localScale=new Vector3(size.x/1280,size.y/720,1);
         }
         var root=guideRoot.AddComponent<UIPanel>();
-        root.depth=fieldGuide?1097:(src.panel?src.panel.depth:0)+80;
+        root.depth=(src.panel?src.panel.depth:0)+80;
         GameObject Child(Transform parent,string name,float y){
             var obj=new GameObject(name){layer=layer};
             obj.transform.SetParent(parent,false);
@@ -171,13 +170,6 @@ public sealed partial class CoreMod
             guideFallback[i].width=266;
         }
         StartIllustrations();
-        if(fieldGuide){
-            skipPrompt.gameObject.SetActive(false);
-            startPrompt.gameObject.SetActive(false);
-            guideIndex.gameObject.SetActive(false);
-            guideCue.gameObject.SetActive(false);
-            return;
-        }
         guideOpening=true;
         SetTrailText();
         LoggerInstance.Msg("Survival guide available on native hold");
@@ -185,10 +177,10 @@ public sealed partial class CoreMod
 
     private void ShowTrailGuide(Panel_Loading panel,Transform eye)
     {
-        if(!handTrial || guideBlocked || (guideOwner==null && guideUntil<=0))return;
+        if(!handTrial || guideBlocked || (!guideAccepted && guideOwner==null && guideUntil<=0))return;
         try{
             float now=Time.realtimeSinceStartup;
-            if(guideOwner==null){
+            if(!guideAccepted && guideOwner==null){
                 if(now>guideUntil){RemoveTrailGuide();return;}
                 if(!_p5LoadingAnchored || !panel.m_HoldScreenAfterLoad || panel.HasPendingSceneLoads)return;
                 string slot=SaveGameSystem.GetCurrentSaveName();
@@ -210,11 +202,12 @@ public sealed partial class CoreMod
                     _p5LoadingBackdrop.GetComponent<MeshRenderer>().sharedMaterial=groundMist;
                 }
             }
-            if(panel!=guideOwner || panel.m_ContinueToGame || !panel.m_HoldScreenAfterLoad){
+            bool holding=panel && panel.gameObject.activeInHierarchy && panel.IsEnabled();
+            if(!guideAccepted && (panel!=guideOwner || !holding || panel.m_ContinueToGame || !panel.m_HoldScreenAfterLoad)){
                 RemoveTrailGuide();return;
             }
             if(groundMist)groundMist.SetVector("_Surface",new Vector4(now-guideStarted,Mathf.SmoothStep(0,1,(now-guideStarted)*1.6f),0,0));
-            bool ready=panel.m_ContinueLabel?.gameObject.activeInHierarchy==true && !panel.HasPendingSceneLoads;
+            bool ready=guideAccepted || (panel.m_ContinueLabel?.gameObject.activeInHierarchy==true && !panel.HasPendingSceneLoads);
             if(ready && !guideRoot)CreateTrailGuide(panel);
             if(!guideRoot)return;
             guideRoot.SetActive(ready);
@@ -223,22 +216,16 @@ public sealed partial class CoreMod
             bool left=_leftControllerTracked && _leftGripButton.Held;
             bool right=_rightControllerTracked && _rightGripButton.Held;
             int previousPage=guidePages.Index;
-            if(guideClosing>=0){
-                float elapsed=now-guideClosing;
-                guideSign.alpha=guideMotion.alpha=guideHeading.alpha=guideIndex.alpha=startPrompt.alpha=skipPrompt.alpha=guideBody.alpha=Mathf.SmoothStep(1,0,elapsed*6);
-                guideCurtain.alpha=guideCue.alpha=1;
-                guideKey.alpha=guideDisc.alpha=guideSign.alpha;
-                foreach(var k in guideFallback)if(k)k.alpha=Mathf.Min(k.alpha,guideSign.alpha);
-                guideCue.alpha=Mathf.SmoothStep(0,1,(elapsed-.34f)*5);
-                foreach(var k in keyImages)if(k)k.alpha=Mathf.Min(k.alpha,guideSign.alpha);
-                foreach(var part in figure)if(part)part.alpha=Mathf.Min(part.alpha,guideSign.alpha);
-                guideCurtain.alpha=Mathf.SmoothStep(1,0,(elapsed-.29f)*5);
-                if(elapsed>=.51f){
-                    guidePage.SetActive(false);guideClosing=-1;
-                    if(enlarged){enlarged.localScale=nativeSize;enlarged=null;}
+            if(guideAccepted){
+                guideHeartbeat=now;
+                if(guideClosing>=0){FadeFromGuide(now-guideClosing);return;}
+                if(holding || !StartGearReady(now,eye)){
+                    if(guideRoot && guidePage){
+                        guideSign.alpha=guideHeading.alpha=guideBody.alpha=Mathf.SmoothStep(.18f,1f,(now-guideChange)*5);
+                        AnimateGuide(now-guideChange);
+                    }
+                    return;
                 }
-                guidePages.Step(false,false,false,Time.frameCount);
-                return;
             }
             if(guidePages.Finished)return;
             bool focused=_sessionFocused && (_leftControllerTracked || _rightControllerTracked);
@@ -247,11 +234,9 @@ public sealed partial class CoreMod
             bool pulseRight=previousPage==0?right:
                 guidePages.Topic==1?Mathf.Abs(_rightControllerStick.x)>=.4f:rehearsal.RightHand;
             if(guidePages.Step(focused,left,right,Time.frameCount,success)){
+                if(guideOpening)AcceptTrailGuide(now);
                 guideOpening=false;
-                if(guidePages.Finished){
-                    LoggerInstance.Msg("Survival guide exercises complete");
-                    StartPractice();
-                }
+                if(guidePages.Finished)LoggerInstance.Msg("Survival guide exercises complete");
                 guideCurtain.alpha=1;
                 SetTrailText();
                 if(guideClosing>=0){rehearsal=default;guideCue.alpha=0;return;}
@@ -267,7 +252,7 @@ public sealed partial class CoreMod
         }catch(Exception ex){
             guideBlocked=true;
             LoggerInstance.Warning("Survival guide returned to native quote: "+ex.Message);
-            RemoveTrailGuide();
+            if(guideAccepted)EndP5LoadingPresentation();else RemoveTrailGuide();
         }
     }
 
@@ -287,7 +272,8 @@ public sealed partial class CoreMod
         }
         bool release=shownPage!=4 && Mathf.Repeat(Mathf.Max(0,age-.13f),6.1f)>3.05f;
         if(shownPage==7 && release)t=1-t;
-        if(shownPage==4)t=Mathf.SmoothStep(0,1,(Mathf.Max(0,age-.13f)-.28f)/1.69f);
+        if(shownPage==4 && rehearsal.Grasped)t=guideDraw;
+        if(shownPage is 9 or 10 && rehearsal.Grasped){release=rehearsal.Drawn;t=release?1-guideDraw:guideDraw;}
         if(shownPage is 4 or 9 or 10){
             int id=shownPage switch{
                 4=>4,10=>release?14:10,
@@ -331,6 +317,9 @@ public sealed partial class CoreMod
 
     private void RemoveTrailGuide()
     {
+        ReleaseGuideClock();
+        guideAccepted=guideContinue=guidePlanned=false;
+        if(_p5LoadingBackdropMaterial)_p5LoadingBackdropMaterial.color=Color.black;
         if(enlarged){enlarged.localScale=nativeSize;enlarged=null;}
         guideUntil=0;guideSlot=null;guideOwner=null;guidePages=default;
         rehearsal=default;
@@ -339,7 +328,7 @@ public sealed partial class CoreMod
         dotInk=null;
         ReleaseIllustrations();
         if(guideRoot){guideRoot.SetActive(false);Object.Destroy(guideRoot);}
-        guideRoot=null;guidePage=null;fieldGuide=false;
+        guideRoot=null;guidePage=null;
         if(guideButton)Object.Destroy(guideButton);
         guideButton=null;guideButtonName=null;guideKey=null;guideDisc=null;
         guideOpening=false;guideMotion=null;

@@ -14,7 +14,7 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.PostProcessing;
 using UnityEngine.XR;
 
-[assembly: MelonInfo(typeof(TLDVR.Core.CoreMod), "TLDVR.Core", "0.9.3-hotfix.1", "devmaxson")]
+[assembly: MelonInfo(typeof(TLDVR.Core.CoreMod), "TLDVR.Core", "0.9.3-hotfix.2", "devmaxson")]
 [assembly: MelonGame("Hinterland", "TheLongDark")]
 
 namespace TLDVR.Core;
@@ -1214,6 +1214,7 @@ public sealed partial class CoreMod : MelonMod
 
     public override void OnApplicationQuit()
     {
+        ReleaseGuideClock();
         StopJournalWatch();
         try{SupportNote("stop");support?.Dispose();support=null;}catch{}
     }
@@ -4510,6 +4511,7 @@ public sealed partial class CoreMod : MelonMod
         {
             return;
         }
+        if(instance.guideAccepted){__result=false;return;}
 
         instance.SampleMotionControllerInput();
         if ((instance._rightTriggerPressedThisFrame
@@ -4975,6 +4977,7 @@ public sealed partial class CoreMod : MelonMod
         {
             return;
         }
+        if(instance.guideAccepted){__result=Vector2.zero;instance._p5WalkArmedGeneration=int.MinValue;return;}
 
         instance.SampleMotionControllerInput();
         if(instance.RadialOwnsStick(false)){instance._p5WalkArmedGeneration=int.MinValue;return;}
@@ -5059,6 +5062,7 @@ public sealed partial class CoreMod : MelonMod
         {
             return;
         }
+        if(instance.guideAccepted){__result=Vector2.zero;instance._p5LookArmedGeneration=int.MinValue;return;}
 
         instance.SampleMotionControllerInput();
 #if !WINTERMUTE
@@ -5090,6 +5094,7 @@ public sealed partial class CoreMod : MelonMod
         {
             return;
         }
+        if(instance.guideAccepted){__result=false;return;}
         if(instance.HasRewardView){__result=false;return;}
         instance.SampleMotionControllerInput();
         if(instance.afterLife && (!instance.afterLifeReady || instance._p5MenuPointerValid)){
@@ -5131,6 +5136,7 @@ public sealed partial class CoreMod : MelonMod
         {
             return;
         }
+        if(instance.guideAccepted){__result=false;return;}
         instance.SampleMotionControllerInput();
         if(instance.iceHand!=null && (instance.IsIceCatch || instance.HasRewardView)){__result=false;return;}
         if(instance.afterLife && !instance.afterLifeReady)return;
@@ -5188,6 +5194,7 @@ public sealed partial class CoreMod : MelonMod
         {
             return;
         }
+        if(instance.guideAccepted){__result=false;return;}
         instance.SampleMotionControllerInput();
         if (instance.trialEnabled) instance.UpdateTrialCalibrationInput();
         bool leftRadial = instance.trialEnabled ? instance.trialCalibration.RadialDown : instance._leftSecondaryButton.Held;
@@ -6150,6 +6157,7 @@ public sealed partial class CoreMod : MelonMod
 
     public override void OnUpdate()
     {
+        if(guideAccepted)RunFrameStage("tutorial-watch",CheckGuideClock,ReleaseGuideClock);
         if(journalFocusOwned)CheckJournalFocus();
         if(inspectJournalFrames)CheckJournalOutput();
         TickSupport();
@@ -13835,7 +13843,6 @@ public sealed partial class CoreMod : MelonMod
                     PulseControllerHaptics(hand.Right,0.36f,0.065f);
                 }
                 if (showStored) {
-                    lesson.Stored(gearId);
                     try{
                         string stored=Localization.Language=="German"?"Verstaut":"Stored";
                         QueueP5SupplementalNotice(stored,1.3f,false,null,stored:true);
@@ -15508,6 +15515,7 @@ public sealed partial class CoreMod : MelonMod
             return;
         }
 
+        bool lessonPickup=firstPractice && !gear.m_InPlayerInventory;
         var commitGearId = gear.GetInstanceID();
         if (_physicalGrabCommitFrame == Time.frameCount
             && _physicalGrabCommitGearId == commitGearId
@@ -15753,6 +15761,7 @@ public sealed partial class CoreMod : MelonMod
                     + $"body={DescribeRigidbody(body)}, colliders={DescribeGearColliders(gear)}.");
             }
             transaction?.Commit();
+            if(lessonPickup)firstPickup=true;
             _physicalGrabCommitFrame = Time.frameCount;
             _physicalGrabCommitGearId = commitGearId;
             _physicalGrabCommitRight = hand.Right;
@@ -20961,8 +20970,7 @@ if(mapOpen){
             RunFrameStage("reserve-count",ShowAmmoCount,HideAmmoCount);
             RunFrameStage("forearm-dressing",UpdateDressing,ClearDressing);
             RunFrameStage("field-pack",MovePack,ClearSatchel);
-            RunFrameStage("pack-practice",UpdatePractice,PracticeFailure);
-        if(firstPractice)RunFrameStage("first-find",UpdateFind,EndFind);
+            if(firstPractice)RunFrameStage("first-find",UpdateFind,EndFind);
         }
         if(mealDissolving)RunFrameStage("meal-dissolve",DrawMealDissolve,ClearMealDissolve);
         RunFrameStage("pickup-prompt-suppression",SuppressPhysicalPickupInspectPrompts);

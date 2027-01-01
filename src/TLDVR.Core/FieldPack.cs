@@ -354,7 +354,6 @@ public sealed partial class CoreMod
                     p.DrawnId=SafeInstanceId(live);
                     p.DrawnRail=SatchelLayout.Rail(i)?i:-1;
                     p.Transit.Take(cell,hand,live,p.DrawnRail);
-                    lesson.Taken(SafeInstanceId(live));
                     PulseControllerHaptics(hand.Right,.23f,.042f);
                 }
             }finally{

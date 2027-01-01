@@ -1093,7 +1093,6 @@ public sealed partial class CoreMod
         if(pot.m_MeltSnowMaterialsList==null || pot.m_MeltSnowMaterialsList.Length==0)return;
         // A held preview adds no liquid, inventory item or time. TLD owns melting on placement.
         scoop.AddSnow(pot);
-        PracticeCompleted(8);
         if(scoop.view)scoop.ShowLevel(pot);
         else ShowSnowMesh(pot,scoop);
         PulseControllerHaptics(hand.Right,scoop.amount>=pot.m_WaterCapacity?.43f:.26f,.04f);
@@ -1236,7 +1235,6 @@ public sealed partial class CoreMod
             }
             var held=scoops[hand.Right?1:0];
             var pot=gear.m_CookingPotItem;
-            if(pot)PracticeCompleted(3);
             if(handTrial && held.vessel==gear && held.view && place.GetPlacedGear()==gear){
                 LeaveSnow(held,place);
                 CheckSnow();

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.3 Hotfix 2 (0.9.3.2)
+
+- The optional Survival tutorial now finishes before the starting area fades into view
+- Practise moving, gripping and choosing an option on the radial menu with your own controls
+- Backpack practice only appears if you start with the Technical Backpack
+- The guide checks your holster and flashlight before showing those exercises
+- A pickup hint follows nearby items until you pick something up or play for two minutes
+
+### Known issues in 0.9.3.2
+
+- Opening the Journal can still freeze the image in your headset while the game keeps running. I would avoid the Journal for now
+- Thick gloves can hide where your fingers meet the ears or legs of a stunned animal
+- Some of the new interactions have only been tested in the simulator
+
 ## 0.9.3 Hotfix 1 (0.9.3.1)
 
 - The Survival tutorial advances when you complete an exercise

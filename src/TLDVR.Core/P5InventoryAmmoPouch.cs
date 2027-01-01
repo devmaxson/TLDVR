@@ -292,7 +292,6 @@ public sealed partial class CoreMod
                 p.ReservedRound=null;p.ReservedHand=null;p.TriggerHeld=false;throw new InvalidOperationException("Native reserved round did not enter physical ownership");}
             p.TriggerHeld=true;
             p.Retrievals++;p.Available=after;p.NextInventoryRead=0;hand.GripIntentUntil=0;
-            PracticeCompleted(7);
             LoggerInstance.Msg($"P5-AMMO-POUCH reserve frame={Time.frameCount} hand={(hand.Right?"right":"left")} type={round.m_AmmoItem.m_AmmoForGunType} gear={SafeInstanceId(round)} before={before} after={after} source=owned-inventory nativeDrop=True worldLootInfo=False");
             return true;
         }catch(Exception e){P5AmmoPouchFault(e);return false;}

@@ -24,8 +24,8 @@ public sealed partial class CoreMod
         var panel=_p5LoadingPanel;
         try
         {
-            if(viewOnly || panel==null || panel==_p5LoadingPresentationFault ||
-                !panel.gameObject.activeInHierarchy || !panel.IsEnabled())
+            if(viewOnly || (!guideAccepted && (panel==null || panel==_p5LoadingPresentationFault ||
+                !panel.gameObject.activeInHierarchy || !panel.IsEnabled())))
             {
                 EndP5LoadingPresentation();
                 return false;
@@ -52,7 +52,7 @@ public sealed partial class CoreMod
             }
 
             var view=camera.transform;
-            AnchorP5LoadingWhenReady(panel,view);
+            if(!guideAccepted)AnchorP5LoadingWhenReady(panel,view);
             if(_rightControllerRay!=null)_rightControllerRay.enabled=false;
             if(_menuCursor!=null&&_menuCursor.GetComponent<Renderer>() is { } cursor)cursor.enabled=false;
             var backdrop=_p5LoadingBackdrop.transform;
@@ -127,7 +127,7 @@ public sealed partial class CoreMod
     {
         if(_p5LoadingBackdrop!=null)_p5LoadingBackdrop.SetActive(false);
         if(!_p5LoadingPresentationActive)return;
-        if(guideOwner || guideRoot || groundMist)RemoveTrailGuide();
+        if(guideAccepted || guideOwner || guideRoot || groundMist)RemoveTrailGuide();
         _p5LoadingPresentationActive=false;
         _p5LoadingAnchored=false;
         _menuWasOpen=false;

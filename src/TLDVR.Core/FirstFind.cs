@@ -32,10 +32,10 @@ public sealed partial class CoreMod
         firstHint.Label.depth=4;
         Badge("Brush",2,748,88,0).color=new Color(.035f,.049f,.059f,.71f);
     }
-    private float firstScan,findRemaining;
+    private float firstScan,findRemaining,firstSeenAt;
     private GearItem firstTarget;
     private string firstSlot;
-    private bool firstPractice;
+    private bool firstPractice,firstPickup;
     private Il2CppReferenceArray<Collider> firstHits;
     private void BeginFirstFind(){
         EndFind();
@@ -44,7 +44,7 @@ public sealed partial class CoreMod
         firstPractice=!string.IsNullOrEmpty(firstSlot);
     }
     private void EndFind(){
-        firstPractice=false;firstScan=0;firstTarget=null;firstSlot=null;
+        firstPractice=false;firstPickup=false;firstScan=0;firstTarget=null;firstSlot=null;
         if(firstHint?.Root) UnityEngine.Object.Destroy(firstHint.Root);
         if(firstInk)UnityEngine.Object.Destroy(firstInk);
         firstInk=null;firstHint=null;
@@ -65,6 +65,7 @@ public sealed partial class CoreMod
             if(dist<.22f || dist>2.65f || Vector3.Dot(eye.forward,at)<dist*.68f)continue;
             var item=hit.GetComponentInParent<GearItem>();
             if(!item || item.NonInteractive || item.m_CantDropItem || item.m_InPlayerInventory ||
+                item.m_LockedInContainer || item.IsInsideContainer() ||
                 IsGearOwnedByEitherVrHand(item) || !item.AllowedInInventory() || item.IsAttachedToPlacePoint() ||
                 IsInvalidLooseGearHoverTarget(item.gameObject))continue;
             bool pointed=reachLeft.Target==item.gameObject || reachRight.Target==item.gameObject ||
@@ -79,7 +80,9 @@ public sealed partial class CoreMod
     }
     private void UpdateFind(){
         if(!firstPractice)return;
-        if(awaitingWorld || !Application.isFocused || (fieldGuide && guideRoot && guideRoot.activeSelf) || guideWaiting || satchel!=null || !_xrWorldCamera || !PackAvailable){
+        // A grab can complete between scans, including on a different item.
+        if(firstPickup){EndFind();return;}
+        if(guideAccepted || !Application.isFocused || (CameraFade.IsFading && CameraFade.CurrentAlpha>.05f) || _handRadialSide!=0 || satchel!=null || !_xrWorldCamera || !PackAvailable){
             if(firstHint?.Root)firstHint.Root.SetActive(false);
             return;
         }
@@ -109,21 +112,36 @@ public sealed partial class CoreMod
             firstHint.Root.SetActive(false);
         }
         var pos=firstTarget.transform.position;
+        var view=firstHint.Root.transform;
+        var d=pos-eye.position;
+        float distance=d.magnitude;
+        if(distance<.08f || distance>3f || Vector3.Dot(d,eye.forward)<distance*.56f){
+            firstHint.Root.SetActive(false);
+            return;
+        }
         if(!firstHint.Root.activeSelf){
             firstHint.Label.text=TrailText.For(Localization.Language)[36];
             firstHint.Label.effectStyle=UILabel.Effect.Shadow;
             firstHint.Label.effectColor=Color.black;
             firstHint.Label.effectDistance=new Vector2(1,1);
+            firstSeenAt=now;
             firstHint.Root.SetActive(true);
             LoggerInstance.Msg("Survival practice loose item "+SafeInstanceId(firstTarget));
         }
-        var view=firstHint.Root.transform;
-        var d=pos-eye.position;
-        float scale=Mathf.Clamp(d.magnitude,.48f,1.6f);
-        float pulse=.5f+.5f*Mathf.Sin(now*4);
-        view.SetPositionAndRotation(pos+Vector3.up*(.12f+.009f*pulse+.06f*scale),Quaternion.LookRotation(d,eye.up));
-        view.localScale=Vector3.one*(scale*.00071f);
-        firstHint.Label.color=Color.white;
+        // World up becomes depth when looking straight down. Keep a gap
+        // above the object in the viewing plane as well as above its surface.
+        Vector3 ray=d/distance;
+        var facing=Quaternion.LookRotation(ray,eye.up);
+        var up=facing*Vector3.up;
+        float scale=Mathf.Clamp(distance,.35f,2.52f);
+        float gap=Mathf.Max(.12f*scale,.08f);
+        float lift=Mathf.Max(0,gap-Vector3.Dot(Vector3.up,up)*.09f);
+        var anchor=pos+Vector3.up*.09f+up*lift-ray*Mathf.Min(.08f,.1f*distance);
+        view.SetPositionAndRotation(anchor,Quaternion.LookRotation(anchor-eye.position,eye.up));
+        // Grow from the object, without modifying its mesh or assigning a
+        // new UI layer to the item.
+        float reveal=Mathf.SmoothStep(.84f,1f,(now-firstSeenAt)*6);
+        view.localScale=Vector3.one*(scale*.00079f*reveal);
 
     }
 }

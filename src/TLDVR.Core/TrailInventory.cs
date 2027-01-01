@@ -4,7 +4,6 @@ namespace TLDVR.Core;
 
 public sealed partial class CoreMod
 {
-    private bool guideHasPack,guideOnlyCan,guidePackTrigger;
     private int shoulderArt;
     private UILabel guideKey;
     private UITexture guideDisc;
@@ -14,43 +13,26 @@ public sealed partial class CoreMod
 
     // Sample the playable save once, after the game's own start gear grant.
     private void ReadTrailInventory(){
-        bool bandage=false,pot=false,can=false,light=false,ammo=false,strap=false;
+        bool light=false,strap=false;
         int available=0,raw=0,owned=0;
         shoulderArt=0;
-        try{
-            var inv=GameManager.GetInventoryComponent();
-            var pm=GameManager.GetPlayerManagerComponent();
-            if(inv && pm && inv.m_Items!=null)foreach(var entry in inv.m_Items){
-                raw++;
-                var gear=entry?.m_GearItem;
-                if(!gear || !gear.m_InPlayerInventory)continue;
-                owned++;
-                var name=SafeGearName(gear,null);
-                if(name=="GEAR_TechnicalBackpack")strap=true;
-                if(!PackAllowed(gear,pm))continue;
-                available++;
-                if(ChestLight(gear))light=true;
-                if((name is "GEAR_RecycledCan" or "GEAR_CookingPot") && CanScoop(gear.m_CookingPotItem)){
-                    if(name=="GEAR_RecycledCan")can=true;else pot=true;
-                }
-                var aid=gear.m_FirstAidItem;
-                if(aid && aid.m_AppliesBandage && aid.m_UnitsPerUse>0 && (gear.m_StackableItem?.m_Units??1)>=aid.m_UnitsPerUse)bandage=true;
-                if(SlotAcceptsGear(_p5WeaponSlots[2],gear)){
-                    if(shoulderArt==0 || gear==_p5WeaponSlots[2].Gear)
-                        shoulderArt=IsBowGear(gear)?17:gear.m_GunItem?15:13;
-                }
-                if(gear.m_GunItem?.m_GunType is GunType.Rifle or GunType.Revolver)
-                    ammo|=inv.GetAmmoAvailableForWeapon(gear)>0;
-            }
-        }catch(Exception e){LoggerInstance.Warning("Guide inventory incomplete: "+e.Message);}
-        guideOnlyCan=!pot && can;
-        guideWaiting=false;
-        // The standard pack is always usable in Survival, even without
-        // the Technical Backpack upgrade. Practice needs an actual item.
-        guideHasPack=!packFailed && available>0;
-        guidePackTrigger=!strap && P5OwnsInventoryGear(_p5WeaponSlots[3].Gear);
-        guidePages.Plan(guideHasPack,pot||can,bandage,ammo,shoulderArt!=0,light);
-        LoggerInstance.Msg($"Survival guide inventory raw={raw} owned={owned} count={available} can={can} pot={pot} bandage={bandage} shoulder={shoulderArt} ammo={ammo} light={light} pages={guidePages.Length}");
+        var inv=GameManager.GetInventoryComponent();
+        var pm=GameManager.GetPlayerManagerComponent();
+        if(inv && pm && inv.m_Items!=null)foreach(var entry in inv.m_Items){
+            raw++;
+            var gear=entry?.m_GearItem;
+            if(!gear || !gear.m_InPlayerInventory)continue;
+            owned++;
+            if(SafeGearName(gear,null)=="GEAR_TechnicalBackpack")strap=true;
+            if(!PackAllowed(gear,pm))continue;
+            available++;
+            if(ChestLight(gear))light=true;
+            if(gear==_p5WeaponSlots[2].Gear && SlotAcceptsGear(_p5WeaponSlots[2],gear))
+                shoulderArt=IsBowGear(gear)?17:gear.m_GunItem?15:13;
+        }
+        bool usable=TrailPages.CanPractisePack(strap,packFailed);
+        guidePages.Plan(usable,shoulderArt!=0,light && !lampFault);
+        LoggerInstance.Msg($"Survival guide inventory raw={raw} owned={owned} count={available} shoulder={shoulderArt} light={light} pages={guidePages.Length} backpack={strap} frame={Time.frameCount} fade={CameraFade.CurrentAlpha}");
     }
 
     private void SetWheelButton(){

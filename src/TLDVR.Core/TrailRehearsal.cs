@@ -6,13 +6,14 @@ public sealed partial class CoreMod
 {
     private TrailActions rehearsal;
     private Quaternion wheelProjection;
+    private float guideDraw;
     private readonly UITexture[] spokes=new UITexture[8];
     private Texture2D dotInk;
 
     // Keep XR triggers away from the quote while an exercise owns input.
     // The opening invitation and the final native continue remain available.
     private bool PractisingAtQuote=>guideOwner && guidePage && guidePage.activeInHierarchy &&
-        !fieldGuide && (guideClosing>=0 || guidePages.Index>0);
+        guideAccepted;
 
     private TrailActions.Input ReadRehearsal(bool focus,bool left,bool right,float now){
         int topic=guidePages.Topic;
@@ -24,16 +25,18 @@ public sealed partial class CoreMod
         var wheel=wheelProjection*_leftControllerLocalPosition;
         var l=flat*(_leftControllerLocalPosition-head);
         var r=flat*(_rightControllerLocalPosition-head);
+        float depth=topic==9?r.z:l.z;
+        guideDraw=Mathf.SmoothStep(0,1,Mathf.InverseLerp(topic==10?.13f:-.11f,topic==10?.37f:.18f,depth));
         var stick=_leftControllerStick.normalized*vrPrefs.StickMagnitude(_leftControllerStick.magnitude,topic==1?.16f:.22f);
         return rehearsal.Read(topic,focus,_leftControllerTracked,_rightControllerTracked,
             left,right,_leftSecondaryButton.Held,_leftTriggerHeld,vrPrefs.RadialStick,
-            stick.x,stick.y,_rightControllerStick.x,wheel.x,wheel.y,l.y,r.y,now);
+            stick.x,stick.y,_rightControllerStick.x,wheel.x,wheel.y,l.y,r.y,now,
+            l.x,l.z,r.x,r.z);
     }
 
     private void PaintWheel(float fade,float pulse){
-        // The bound button is the only cue until a stick selection needs
-        // steering or confirmation. Neither grip navigates the guide.
-        KeyCue(0,rehearsal.Sector<0?4:2,vrPrefs.RadialStick && rehearsal.Open?fade:0);
+        // One bound button and the live sector suffice in both input modes.
+        KeyCue(0,1,0);
         KeyCue(1,1,0);
         if(rehearsal.Open && !dotInk){
             const int size=32;

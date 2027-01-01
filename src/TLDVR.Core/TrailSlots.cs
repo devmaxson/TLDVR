@@ -69,7 +69,7 @@ public sealed partial class CoreMod {
             if(hand.HeldItem){
                 if(!TryStowPhysicalItemAtStorage(hand,anchor,true))return false;
             }else StowNativeEquippedGrab(hand);
-            if(P5OwnsInventoryGear(own)){PracticeCompleted(10);slot.Gear=own;PulseControllerHaptics(hand.Right,.15f,.03f);}
+            if(P5OwnsInventoryGear(own)){slot.Gear=own;PulseControllerHaptics(hand.Right,.15f,.03f);}
             return true;
         }
         var gear=slot.Gear;

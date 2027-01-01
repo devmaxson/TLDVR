@@ -37,6 +37,14 @@ public sealed partial class CoreMod
         c.SampleMotionControllerInput();
         bool right=c._rightControllerTracked&&c._rightTriggerPressedThisFrame;
         bool left=c._leftControllerTracked&&c._leftTriggerPressedThisFrame;
+        // The voluntary grip is the one native acknowledgement. The
+        // exercises themselves never call Continue or modify its flags.
+        if(c.guideContinue && c.PractisingAtQuote){
+            c.guideContinue=false;
+            __result=true;c._p5LoadingInputFrame=Time.frameCount;c._p5LoadingInputEdges++;
+            c.LoggerInstance.Msg("Survival invitation acknowledged through native loading input");
+            return;
+        }
         if(c.PractisingAtQuote)return;
         if(!right&&!left)return;
         __result=true;c._p5LoadingInputFrame=Time.frameCount;c._p5LoadingInputEdges++;
