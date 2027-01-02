@@ -43,6 +43,8 @@ internal sealed class HandRadialCompositor : IDisposable
         return material;
     }
 
+    internal void SetCapture(Texture capture)=>_radial.mainTexture=capture;
+
     public static Mesh CreateQuad(float aspect)
     {
         // Keep the native wheel at the existing physical scale. The full UV

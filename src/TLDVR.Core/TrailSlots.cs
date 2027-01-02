@@ -3,7 +3,8 @@ using Il2Cpp;
 using TLDVR.FullBodyTrial;
 namespace TLDVR.Core;
 public sealed partial class CoreMod {
-    private bool technicalStrap;
+    private bool packShoulder;
+    private bool ReservePackShoulder=>handTrial && !viewOnly;
     private readonly P5WeaponSlot lampPocket=new(){Pocket=true,Name="CHEST_LIGHT"};
     private bool lampFault;
     private float lampRead, lampBuild;
@@ -88,7 +89,7 @@ public sealed partial class CoreMod {
 
     private void ClearChestLight(){
         DestroyP5SlotModel(lampPocket);
-        _leftPocketPalm=_rightPocketPalm=null;lampPocket.Gear=null;lampRead=lampBuild=0;technicalStrap=false;lampFault=false;
+        _leftPocketPalm=_rightPocketPalm=null;lampPocket.Gear=null;lampRead=lampBuild=0;packShoulder=false;lampFault=false;
     }
     private void HideChestLight(){
         lampFault=true;DestroyP5SlotModel(lampPocket);

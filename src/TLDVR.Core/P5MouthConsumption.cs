@@ -247,7 +247,7 @@ public sealed partial class CoreMod
     {
         try
         {
-            if (hand == null || !_sessionFocused || !Application.isFocused || Time.timeScale <= 0f
+            if (hand == null || !MouthInputFocused || Time.timeScale <= 0f
                 || focusGeneration != System.Threading.Volatile.Read(ref _p5InteractionFocusGeneration)
                 || _p5MouthHand != null || _p5MouthAttemptFrame == Time.frameCount
                 || _calibrationHand != null || IsModalWorldInteractionUiActive()
@@ -459,6 +459,10 @@ public sealed partial class CoreMod
         return ambiguous ? null : merged;
     }
 
+    // A resumed XR session can own tracked input while the monitor window
+    // remains in the background. The foreground desktop is not our grip source.
+    private bool MouthInputFocused=>_sessionStarted && _sessionFocused && (!viewOnly || Application.isFocused);
+
     private bool TryP5AutomaticMouthGesture(PhysicalHandGrabState hand)
     {
         if(hand==null)return false;
@@ -468,11 +472,13 @@ public sealed partial class CoreMod
         {
             entry.FocusGeneration = focusGeneration;
             entry.Inside = false;
+            // Do not start a new bite from a stale contact as tracking returns.
+            if(entry.GearId!=0)entry.Latched=true;
         }
         var gear=hand.HeldItem;
         var id=SafeInstanceId(gear);
         if(entry.GearId!=id){entry.GearId=id;entry.Inside=false;entry.Latched=false;}
-        if(!_sessionFocused || !Application.isFocused
+        if(!MouthInputFocused
             || !IsP5MouthConsumable(gear,out _,out var drink)
             || !(hand.Right?_rightGripButton.Held:_leftGripButton.Held)
             || !(hand.Right?_rightControllerTracked:_leftControllerTracked)

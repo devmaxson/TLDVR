@@ -107,6 +107,17 @@ public sealed partial class CoreMod
         return free=IsKnifeForCut(gear) && !t.RequiresTool() && IsNativeClothCurtain(t);
     }
 
+    // The optional-tool branch is a trigger on a separate layer. Keep all
+    // other triggers on that layer transparent to physical tool strokes.
+    private static bool IsStickBranch(Collider hit, BreakDown wood, GearItem tool)
+    {
+        if (hit.gameObject.layer != 24 || !wood || !wood.CanInteract ||
+            tool.name is not ("GEAR_Hatchet" or "GEAR_HatchetImprovised") ||
+            !wood.name.StartsWith("INTERACTIVE_Branch", StringComparison.Ordinal)) return false;
+        var yield = wood.m_YieldObject;
+        return yield != null && yield.Length == 1 && yield[0] && yield[0].name == "GEAR_Stick";
+    }
+
     private void FindWork(PhysicalHandGrabState hand){
         var index=hand.Right?1:0;
         var path=workPath[index];var gear=hand.HeldItem;
@@ -137,7 +148,7 @@ public sealed partial class CoreMod
             var hit=workHits[i];var candidate=hit.collider;
             if(!candidate || hit.distance>=min || candidate.transform.IsChildOf(gear.transform))continue;
             var t=candidate.GetComponentInParent<BreakDown>();
-            if(candidate.isTrigger && (!t || candidate.gameObject.layer!=19))continue;
+            if(candidate.isTrigger && (!t || (candidate.gameObject.layer!=19 && !IsStickBranch(candidate,t,gear))))continue;
             if(!t && candidate.transform.IsChildOf(GameManager.GetPlayerTransform()))continue;
             normal=-hit.normal;min=hit.distance;col=candidate;target=t;
         }
@@ -157,6 +168,10 @@ public sealed partial class CoreMod
             target=col.GetComponentInParent<BreakDown>();
             min=len;normal=(point-_xrWorldCamera.transform.position).normalized;
         }
+        // A ground branch has a trigger extending below the visible wood.
+        // Never start work by lifting through it: rearming that first hit
+        // would require swinging back through the ground.
+        if(col && dir.y>0f && IsStickBranch(col,target,gear))return;
         if(!EligibleWork(target,gear,out var free))return;
         var p=GameManager.GetPlayerManagerComponent();
         if(!p || p.IsActionInProgress || p.GetControlMode()!=PlayerControlMode.Normal || IsModalWorldInteractionUiActive())return;

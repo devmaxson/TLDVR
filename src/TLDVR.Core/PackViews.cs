@@ -124,8 +124,11 @@ public sealed partial class CoreMod
             p.Focus.Label.supportEncoding=true;
             p.Focus.Label.fontSize=52;
         }
-        p.Page=PackLabel(p,new Vector3(0,-.188f,-.043f),350,.000393f);
+        p.Page=PackLabel(p,new Vector3(0,-.186f,-.043f),350,.000393f);
         if(p.Page?.Root)p.Page.Root.transform.localRotation=Quaternion.Euler(25,0,0);
+        p.Load=PackLabel(p,new Vector3(0,-.209f,-.054f),520,.000345f);
+        if(p.Load?.Root)p.Load.Root.transform.localRotation=Quaternion.Euler(25,0,0);
+        if(p.Load?.Label)p.Load.Label.supportEncoding=true;
     }
 
     private static void ShadePocket(FieldPack p,PackCell c,int i)

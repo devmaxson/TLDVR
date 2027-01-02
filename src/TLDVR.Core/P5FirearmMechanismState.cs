@@ -151,6 +151,12 @@ public sealed partial class CoreMod
             s.RifleSpent=data.GetProperty("rifleSpent").GetBoolean();
             s.RifleVisitedRear=data.GetProperty("rifleRear").GetBoolean();
             s.Slot=data.GetProperty("slot").ValueKind==JsonValueKind.String?data.GetProperty("slot").GetString():null;
+            // Earlier saves can carry a left shortcut on the gun. Retire only
+            // that hint, retaining the exact native item, chamber and condition.
+            if(c.ReservePackShoulder && s.Slot==c._p5WeaponSlots[3].Name){
+                c.displacedLeft=gear;
+                s.Slot=null;
+            }
             c._p5FirearmMechanisms[gun.Pointer]=s;
         }catch(Exception e){c.P5ManualFault(e);}
     }

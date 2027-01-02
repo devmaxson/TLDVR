@@ -8,7 +8,7 @@ internal struct TrailPages
     internal int Index { get; private set; }
     internal bool Finished { get; private set; }
     private int frame;
-    internal static bool CanPractisePack(bool owned,bool unavailable)=>owned && !unavailable;
+    internal static bool CanPractisePack(bool motionControls,bool unavailable)=>motionControls && !unavailable;
     internal void Plan(bool pack,bool shoulder,bool light,bool adjust=false){
         // Pickup is taught on the first actual object in the world.
         var pages=new List<byte>{1,11};

@@ -410,7 +410,7 @@ public sealed partial class CoreMod
         // runtime's actual Focused event authorizes XR input; Visible,
         // Synchronized and loss/stop events revoke it. This path receives only
         // tracked-controller ray pixels/edges, never a foreign Windows cursor.
-        return _sessionStarted && _sessionFocused && (_titleActive ? _titleTracked : _rightControllerTracked);
+        return _sessionStarted && _sessionFocused && WindowMatchesCapture() && (_titleActive ? _titleTracked : _rightControllerTracked);
     }
 
     private UIButton _encounterButton,trackedHover;

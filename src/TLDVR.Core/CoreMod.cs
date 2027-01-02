@@ -14,7 +14,7 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.PostProcessing;
 using UnityEngine.XR;
 
-[assembly: MelonInfo(typeof(TLDVR.Core.CoreMod), "TLDVR.Core", "0.9.5", "devmaxson")]
+[assembly: MelonInfo(typeof(TLDVR.Core.CoreMod), "TLDVR.Core", "0.9.5.1", "devmaxson")]
 [assembly: MelonGame("Hinterland", "TheLongDark")]
 
 namespace TLDVR.Core;
@@ -1221,6 +1221,9 @@ public sealed partial class CoreMod : MelonMod
 
     public override void OnDeinitializeMelon()
     {
+#if !WINTERMUTE
+        RemoveTrackDraws();
+#endif
 #if WINTERMUTE
         LeaveCaptive();
         DropShotSleeves();
@@ -5761,6 +5764,9 @@ public sealed partial class CoreMod : MelonMod
         CancelGrate();
         SupportScene();
         SupportNote(sceneName=="Empty"?"boundary=intermediate":"boundary=load");
+#if !WINTERMUTE
+        RemoveTrackDraws();
+#endif
         try{RestoreLooseWood();}catch{}
         ReleaseRetiredMatchParts(true);
         SupportNote("boundary=equipment-cleared");
@@ -12611,10 +12617,8 @@ public sealed partial class CoreMod : MelonMod
         }
 #endif
         if(satchel!=null && TouchPack(hand,anchor,grip))return;
-        // A technical pack reserves the left shoulder. Without it, let
-        // an assigned left weapon keep its shortcut. Trigger+grip always draws the bag.
-        if(handTrial && grip.PressedThisFrame && ((hand.Right?_rightTriggerHeld:_leftTriggerHeld) ||
-           (!hand.Right && (technicalStrap || !_p5WeaponSlots[3].Gear))) &&
+        // A left grip draws the inventory even on the first frame of an old save.
+        if(ReservePackShoulder && !hand.Right && grip.PressedThisFrame &&
            slotWait==null && !editMount.HasValue && PullPack(hand,anchor,grip))return;
         if(!holsterEditFault && (slotWait!=null || editMount.HasValue || grip.PressedThisFrame)){
             try{
@@ -22016,6 +22020,9 @@ if(mapOpen){
         _p2ProjectionFallbackLogged = false;
         _p2LastSnowPlaneManagerId = 0;
         _p2SnowEvidenceManager = null;
+#if !WINTERMUTE
+        RemoveTrackDraws();
+#endif
         _p2SnowEvidenceWeatherManager = null;
         _p2SpatialSnowRenderGeneration = 0;
         _p2SpatialSnowFallingRendererId = 0;
@@ -27313,8 +27320,7 @@ if(mapOpen){
             // wind, intensity, positions or velocities.
             var falling = ConfigureP2SpatialSnowRendererAtOwnerBoundary(
                 manager.m_FallingSnowSystem);
-            var blowing = ConfigureP2SpatialSnowRendererAtOwnerBoundary(
-                manager.m_BlowingSnowSystem);
+            var blowing = DescribeP2SnowRenderer(manager.m_BlowingSnowSystem);
             var managerId = GetSafeIl2CppObjectIdentity(manager);
             if (_p2LastWeatherParticleManagerId != managerId)
             {
@@ -27490,7 +27496,7 @@ if(mapOpen){
         if (active)
         {
             ConfigureP2SpatialSnowRendererAtOwnerBoundary(falling);
-            ConfigureP2SpatialSnowRendererAtOwnerBoundary(blowing);
+            // Keep the native stretched renderer for wind-driven ground streaks.
             fallingRenderer.enabled = true;
             blowingRenderer.enabled = true;
             if (planeRenderer != null)
@@ -27532,10 +27538,7 @@ if(mapOpen){
 
         var snowPlane = _p2SnowEvidenceManager;
         var weatherManager = _p2SnowEvidenceWeatherManager;
-        if (snowPlane == null || weatherManager == null)
-        {
-            return;
-        }
+        if (weatherManager == null) return;
 
         try
         {
@@ -27545,7 +27548,7 @@ if(mapOpen){
             // only the current cached scene generation immediately before the real
             // XR world-camera draw. This is a constant-time presentation check, not
             // a scan, particle readback, CommonVars override or parallel renderer.
-            var active = snowPlane.IsEnabled;
+            var active = snowPlane != null && snowPlane.IsEnabled;
             var falling = weatherManager.m_FallingSnowSystem;
             var blowing = weatherManager.m_BlowingSnowSystem;
             var fallingRenderer = falling == null
@@ -27576,7 +27579,7 @@ if(mapOpen){
             }
 
             ConfigureP2SpatialSnowRendererAtOwnerBoundary(falling);
-            ConfigureP2SpatialSnowRendererAtOwnerBoundary(blowing);
+            // Keep the native stretched renderer for wind-driven ground streaks.
 
             var fallingHasParticles = falling.particleCount > 0;
             var fallingCoherent = !fallingHasParticles
@@ -27586,12 +27589,16 @@ if(mapOpen){
                 && falling.isPlaying
                 && falling.main.maxParticles > 0
                 && fallingCoherent;
+#if !WINTERMUTE
+            var blowingDesired = (active || HasOutdoorDrift(blowing))
+#else
             var blowingDesired = active
+#endif
                 && blowing.gameObject.activeInHierarchy
                 && blowing.isPlaying
                 && blowing.main.maxParticles > 0;
 
-            if (fallingRenderer.enabled != fallingDesired)
+            if (snowPlane != null && fallingRenderer.enabled != fallingDesired)
             {
                 fallingRenderer.enabled = fallingDesired;
                 _p2SpatialSnowRenderBoundaryWrites++;
@@ -27898,6 +27905,9 @@ if(mapOpen){
     {
         RecordP5RenderBoundary(camera,false);
         RecordIceStereoProbe(camera);
+#if !WINTERMUTE
+        PresentTracks(camera);
+#endif
         ReconcileP2SpatialSnowAtXrRenderBoundary(camera);
         RecordP3BreathRenderTelemetry(camera);
         RecordP2XrRenderProbe("pre",camera);
@@ -32943,6 +32953,7 @@ if(mapOpen){
             return;
         }
 
+        try{CheckMenuWindow();}catch{ /* Resize must not interrupt menu or camera updates. */ }
 #if !WINTERMUTE
         if (PresentP5NativeLoading()) { _journalPending=false; return; }
         if(pendingMapClick!=null)DrainMapClick();
@@ -33148,7 +33159,7 @@ if(mapOpen){
 
     private bool UpdateControllerMenuPointer()
     {
-        if(_p5LoadingPresentationActive){_p5MenuPointerValid=false;return false;}
+        if(_p5LoadingPresentationActive || !WindowMatchesCapture()){_p5MenuPointerValid=false;return false;}
         if(!_titleActive && (IceOwnsDisplay || HasRewardView)){_p5MenuPointerValid=false;return false;}
         if (!_titleActive && AimChoiceIcons()) return true;
         if (_handRadialSide != 0 || !(_titleActive ? _titleTracked : _rightControllerTracked) || _rightControllerAimAnchor == null

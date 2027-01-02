@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.9.5.1
+
+- Practise movement, the radial menu and drawing your backpack before a new Survival game fades in
+- Start or skip the tutorial with your gaze or the right stick
+- Practise using the gear you start with and adjusting your holsters
+- Hold both triggers to leave practice early if you get stuck
+- A pickup hint follows nearby items until you pick something up or play for two minutes
+- Your backpack now always sits over your left shoulder, including in existing saves
+- Weapons previously on your left shoulder stay in your inventory
+- The pack shows your current load and carry limit, including bonuses
+- Your holsters fill from your starting gear, giving priority to loaded rifles and revolvers
+- Improved the flashlight grip and the transition between grips in both hands
+- Restored footprints and blowing snow in VR
+- You can now use a hatchet to break down branches for sticks
+- Improved menu alignment when the game window changes size
+- Eating and drinking use headset tracking even when the game window loses desktop focus
+
+### Known issues in 0.9.5.1
+
+- Opening the Journal can still freeze the image in your headset while the game keeps running. I would avoid the Journal for now
+- Thick gloves can hide where your fingers meet the ears or legs of a stunned animal
+- Some interactions have only been tested in the simulator
+
 ## 0.9.5
 
 - Practise moving, turning and using the radial menu before a new Survival game fades in

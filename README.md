@@ -80,7 +80,7 @@ Move the left stick to walk and the right stick to turn. Then open the radial me
 - **Hand** - Hold the button shown, move your left hand towards an option and release the button
 - **Stick** - Tap the button shown, point the left stick at an option and press the left trigger
 
-The rest depends on your starting gear. You can practise drawing and returning a shoulder weapon or a flashlight, moving a holster or pulling your pack forwards. The backpack exercise only appears if you start with the **Technical Backpack**. Practice leaves your inventory and holster positions unchanged.
+Every new Survival tutorial includes pulling your backpack over your left shoulder. Depending on your starting gear, you can practise drawing and returning a shoulder weapon or a flashlight and moving a holster. Practice leaves your inventory and holster positions unchanged.
 
 Complete each action to continue. To leave early, hold both triggers for a second and a half. Practice ends automatically after two minutes.
 
@@ -90,7 +90,9 @@ Once the world fades in, look at a nearby loose item to see how to pick it up. T
 
 Turn on **Distance grab** in **VR Options**. Point your free hand at a loose item and hold **Grip** when the ring appears. You can still pick things up directly. Use **Trigger** for containers.
 
-You can use the physical backpack from the start, even without the **Technical Backpack**. Reach over your left shoulder and hold **Grip** to pull it in front of you. If a weapon occupies that shoulder, hold **Trigger** before gripping.
+Your backpack is a physical view of your inventory in both new and existing saves. Reach over your left shoulder with your left hand and hold **Grip** to pull it in front of you. A weapon previously on that shoulder stays in your inventory. Use the side slots on the backpack for long weapons and hatchets.
+
+The weight display uses the game's current carry limit, including the **Technical Backpack** and any bonuses from worn gear. The pack adds pages as needed. Its slot count tells you how many entries are on those pages.
 
 Use your free hand to take an item or release it in a slot. Grip the arrows at the bottom to turn pages. To browse by category, open the regular inventory. Let go of the pack to put it back.
 
@@ -103,6 +105,10 @@ Hold **Grip** on a stunned rabbit or ptarmigan. Release your grip to let it go. 
 **Food and drinks**
 
 Hold **Grip** and bring the item to your mouth. Keep it there until you're done or move it away to stop.
+
+**Gathering sticks**
+
+Swing a hatchet or improvised hatchet at a branch that yields sticks. The game still decides which tools you can use and how much time the work takes.
 
 **Wood matches and paper matches**
 
@@ -166,7 +172,7 @@ Hand selection is the default for the radial menu.
 
 **Adjusting holsters**
 
-Hold **Grip** on a holstered item and pull it out straight away. Release **Grip** over the matching slot to put it back. At the start of a new Survival game, your holsters fill once from the gear you already have. The right shoulder takes a rifle first, then a bow or hatchet. The left shoulder can hold a second long weapon or tool until you get the **Technical Backpack**.
+Hold **Grip** on a holstered item and pull it out straight away. Release **Grip** over the matching slot to put it back. At the start of a new Survival game, your holsters fill once from the gear you already have. The right shoulder takes a rifle first, then a bow or hatchet. Your left shoulder is reserved for the backpack.
 
 Your revolver goes on your right hip, your flare gun on your left hip, your knife on your left forearm and your flashlight on the left side of your chest. If you have more than one rifle or revolver, the one with the most rounds loaded takes priority.
 

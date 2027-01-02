@@ -184,7 +184,11 @@ public sealed partial class CoreMod
         if (!_shelter) BuildTitle();
         UpdateRoomSelection();
 
-        if (Screen.width>0 && Screen.height>0 && (_titleFrame.width!=Screen.width || _titleFrame.height!=Screen.height)) ResizeTitle();
+        if ((_titleFrame.width!=Screen.width || _titleFrame.height!=Screen.height) &&
+                WindowSizeChange.Valid(Screen.width,Screen.height,SystemInfo.maxTextureSize)){
+                if(!viewOnly)ResetP5MenuInputForFocus();
+                ResizeTitle();
+            }
         // Some menu pages temporarily return the NGUI camera to the desktop.
         // Reacquire only owned outputs. No repeated scene-wide enumeration.
         foreach(var (source,_) in _titleSources)

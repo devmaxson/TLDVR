@@ -32,7 +32,7 @@ public sealed partial class CoreMod
         public readonly PackTransit Transit=new();
         public Material Fabric;
         public float RailX=.21f,RailZ=.070f;
-        public P5HudText Page,Focus;
+        public P5HudText Page,Focus,Load;
         public string Capacity;
         public readonly Dictionary<int,Material> Samples=new();
         public int Index,Hover=-1,FocusGeneration,LastFrame;
@@ -86,7 +86,8 @@ public sealed partial class CoreMod
             delta.y,Vector3.Dot(delta,front));
     }
     private bool PackAllowed(GearItem gear,PlayerManager pm)=>gear && gear.m_InPlayerInventory &&
-        !gear.m_CantDropItem && !gear.m_WaterSupply && !gear.IsDummy() && gear!=pm.m_ItemInHands && gear!=pendingVessel &&
+        // The permanent upgrade is a property of the pack, never a loose item in it.
+        !gear.m_CantDropItem && !gear.m_WaterSupply && !gear.IsDummy() && SafeGearName(gear,null)!="GEAR_TechnicalBackpack" && gear!=pm.m_ItemInHands && gear!=pendingVessel &&
         gear!=_p5SlotPendingGear && !IsGearOwnedByEitherVrHand(gear) &&
         !(gear.m_ClothingItem && gear.m_ClothingItem.IsWearing()) && !gear.IsLitLightsource();
 
@@ -115,7 +116,7 @@ public sealed partial class CoreMod
             // Populate only on opening. Periodic refreshes and a successful
             // take must not move a bow out of the grid into the vacated rail.
             if(!p.RailsLoaded){
-                if(technicalStrap && displacedLeft && !p.Rails[0] && LongPackGear(displacedLeft)
+                if(ReservePackShoulder && displacedLeft && !p.Rails[0] && LongPackGear(displacedLeft)
                     && current.Remove(displacedLeft))p.Rails[0]=displacedLeft;
                 for(int i=0;i<2;i++){
                     if(p.Rails[i])continue;
@@ -184,7 +185,7 @@ public sealed partial class CoreMod
             hand.HeldItem || hand.NativeEquippedItem || hand.NativeReleasePending || hand.TouchingItemId!=0 ||
             satchel!=null || _p5SlotPendingHand!=null)return false;
         try{
-            if(!PackAvailable || (technicalStrap && hand.Right) || !InPackZone(hand,anchor.position))return false;
+            if(!PackAvailable || hand.Right || !InPackZone(hand,anchor.position))return false;
             var pm=GameManager.GetPlayerManagerComponent();
             if(!pm || pm.GetControlMode()!=PlayerControlMode.Normal || pm.IsActionInProgress ||
                 IsNativeSurvivalPlacement(pm))return false;

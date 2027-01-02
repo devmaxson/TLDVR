@@ -29,12 +29,11 @@ public sealed partial class CoreMod
         var kinds=new List<ShoulderGear>();
         GearItem revolver=null,flare=null,knife=null,light=null;
         int knifeRank=int.MaxValue;
-        bool pack=false;
+        bool pack=ReservePackShoulder;
         foreach(var entry in inv.m_Items){
             var g=entry?.m_GearItem;
             if(!g || !g.m_InPlayerInventory)continue;
             var name=SafeGearName(g,null);
-            if(name=="GEAR_TechnicalBackpack")pack=true;
             if(!PackAllowed(g,pm))continue;
             if(SlotAcceptsGear(_p5WeaponSlots[0],g) &&
                (!revolver || TrailTraining.PreferLoaded(SlotClip(g),SlotClip(revolver))))revolver=g;
@@ -47,7 +46,7 @@ public sealed partial class CoreMod
             kinds.Add(IsBowGear(g)?ShoulderGear.Bow:g.m_GunItem?ShoulderGear.Rifle:ShoulderGear.Hatchet);
         }
         var (right,left)=TrailTraining.Choose(kinds,pack,rounds);
-        SetTechnicalStrap(pack);
+        SetPackShoulder(pack);
         // Only bind references to granted GearItems. Never equip, drop, clone
         // or rewrite a saved mount, including on an invitation skip.
         if(revolver)AssignWeaponSlot(_p5WeaponSlots[0],revolver);
