@@ -9,6 +9,7 @@ public sealed partial class CoreMod
     // updated later in LateUpdate than the tracked controller. Read it once,
     // after that update, and don't interpolate a kinematic pose across physics ticks.
     private static bool FollowsRenderedHand(PhysicalHandGrabState hand) =>
+        hand.DrawnFromLampPocket ||
         (hand.UtilityGrip != null || hand.DirectToolActive || hand.KeepTouch) && !hand.PhysicalNativeGripPresentation;
 
     private static RigidbodyInterpolation HeldInterpolation(PhysicalHandGrabState hand) =>

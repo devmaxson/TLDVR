@@ -14,7 +14,7 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.PostProcessing;
 using UnityEngine.XR;
 
-[assembly: MelonInfo(typeof(TLDVR.Core.CoreMod), "TLDVR.Core", "0.9.3-hotfix.2", "devmaxson")]
+[assembly: MelonInfo(typeof(TLDVR.Core.CoreMod), "TLDVR.Core", "0.9.5", "devmaxson")]
 [assembly: MelonGame("Hinterland", "TheLongDark")]
 
 namespace TLDVR.Core;
@@ -7072,6 +7072,13 @@ public sealed partial class CoreMod : MelonMod
         // The fitted shaft and the original family anchor have different
         // reference frames. Keep the saved family calibration on that path.
         if (UsesExactToolHandleCalibration(gear)) return $"native-handle:{gear.name}";
+        // A pocket draw with the native slot busy retains the GearItem
+        // world mesh. FPS corrections include their own pivot and a 52-degree
+        // wrist correction. Keep both sets of F8 edits independent.
+        if (profile.Kind==GripProfileKind.Flashlight &&
+            ((_leftPhysicalGrab.DrawnFromLampPocket && _leftPhysicalGrab.HeldItem==gear) ||
+             (_rightPhysicalGrab.DrawnFromLampPocket && _rightPhysicalGrab.HeldItem==gear)))
+            return $"chest-world:{gear.name}";
         return profile.Kind == GripProfileKind.Generic
             ? $"{profile.Key}:{gear?.name ?? "unknown"}"
             : profile.Key;
@@ -12903,6 +12910,9 @@ public sealed partial class CoreMod : MelonMod
             try
             {
                 BeginPhysicalGrabAt(hand,anchor,candidate,false,autoNativeEquipCandidate,hand.HoveredContact);
+                // Drawing a shortcut also creates a world object via Drop. End
+                // the search only on a committed pickup from the surroundings.
+                if(firstPractice && !containerPreviewCandidate && hand.HeldItem==candidate)firstPickup=true;
             }
             finally
             {
@@ -15515,7 +15525,6 @@ public sealed partial class CoreMod : MelonMod
             return;
         }
 
-        bool lessonPickup=firstPractice && !gear.m_InPlayerInventory;
         var commitGearId = gear.GetInstanceID();
         if (_physicalGrabCommitFrame == Time.frameCount
             && _physicalGrabCommitGearId == commitGearId
@@ -15761,7 +15770,6 @@ public sealed partial class CoreMod : MelonMod
                     + $"body={DescribeRigidbody(body)}, colliders={DescribeGearColliders(gear)}.");
             }
             transaction?.Commit();
-            if(lessonPickup)firstPickup=true;
             _physicalGrabCommitFrame = Time.frameCount;
             _physicalGrabCommitGearId = commitGearId;
             _physicalGrabCommitRight = hand.Right;
@@ -16777,6 +16785,11 @@ public sealed partial class CoreMod : MelonMod
             return;
         }
         var profile = GripProfiles.Resolve(gear.name);
+        if (hand.DrawnFromLampPocket && IsFlashlightGear(gear))
+        {
+            hand.NativeAlternateGripBlend=hand.PocketChange.Advance(hand.NativeAlternateGripTarget,Time.unscaledDeltaTime);
+            return;
+        }
         if (profile.NativeAlternateGripResponse <= 0f)
         {
             hand.NativeAlternateGripBlend = hand.NativeAlternateGripTarget ? 1f : 0f;
@@ -17487,6 +17500,7 @@ public sealed partial class CoreMod : MelonMod
             }
             var calibration = GetGripCalibrationPose(
                 hand.NativeEquippedItem,                hand.Right,                create: false,                hand.NativeAlternateGripTarget);
+            if(hand.DrawnFromLampPocket)calibration=LampCorrection(hand,hand.NativeEquippedItem,calibration);
             if (calibration != null)
             {
                 position += controller.rotation * calibration.Position;
@@ -17552,6 +17566,7 @@ public sealed partial class CoreMod : MelonMod
                 AlignNativeNoiseMakerCanGrip(hand,ref position,ref rotation);
             var p5HandResponseBeforePosition=position;
             var p5HandResponseBeforeRotation=rotation;
+            if(hand.DrawnFromLampPocket)SeatNativeChestBeam(hand,controller,ref rotation,ref position);
             ApplyP5TransferredHold(hand,controller,ref position,ref rotation);
             CaptureP5SupportPrimaryPose(hand,controller,position,rotation);
             ApplyP5RifleSupport(hand,controller,ref position,ref rotation);
@@ -19372,7 +19387,15 @@ public sealed partial class CoreMod : MelonMod
                 profile.NativeAlternateGripDegrees,
                 hand.NativeAlternateGripBlend);
             if(IsFlashlightGear(hand.HeldItem))
+            {
                 gripDegrees=Mathf.DeltaAngle(profile.NativeNormalGripDegrees,gripDegrees);
+                // Drawing from the chest keeps the world model in this hand.
+                // Apply the authored controller displacement once, before the
+                // common and user corrections, just like the native equip path.
+                if(hand.DrawnFromLampPocket)
+                    position += anchor.rotation * profile.NativeControllerPosition(
+                        hand.Right,hand.NativeAlternateGripBlend);
+            }
             if (Mathf.Abs(gripDegrees) > 0.01f)
             {
                 rotation *= Quaternion.AngleAxis(
@@ -19386,6 +19409,8 @@ public sealed partial class CoreMod : MelonMod
                 * profile.GripCalibrationPosition(hand.Right, hand.NativeAlternateGripBlend);
             rotation *= profile.GripCalibrationRotation(hand.Right, hand.NativeAlternateGripBlend);
         }
+        if(hand.DrawnFromLampPocket && IsFlashlightGear(hand.HeldItem))
+            SeatPocketLamp(hand,anchor,profile,ref position,ref rotation);
         var calibration = hand.KeepTouch ? null : GetGripCalibrationPose(
             hand.HeldItem,
             hand.Right,
@@ -31673,6 +31698,16 @@ if(mapOpen){
         var currentNativeHandPitch = right
             ? _rightNativeHandComfortPitch
             : _leftNativeHandComfortPitch;
+        if (physicalHand.DrawnFromLampPocket && presentsNativeGrip && heldGear && IsFlashlightGear(heldGear))
+        {
+            // Advance wrist and shaft by the same fraction. Smooth any residual
+            // from drawing the lamp, without trailing the flip by a second spring.
+            float progress=physicalHand.NativeAlternateGripBlend;
+            float change=progress-physicalHand.PocketChange.PreviousPose;
+            physicalHand.PocketChange.PreviousPose=progress;
+            currentNativeHandPitch+=change*Mathf.DeltaAngle(heldProfile.NativeHandForwardPitchDegrees,
+                heldProfile.NativeAlternateHandForwardPitchDegrees);
+        }
         var handRotationResponse = heldProfile.NativeHandRotationResponse > 0f
             ? heldProfile.NativeHandRotationResponse
             : 14f;
@@ -31702,6 +31737,7 @@ if(mapOpen){
             ? null
             : GetGripCalibrationPose(
                 heldGear,                right,                create: false,                physicalHand.NativeAlternateGripTarget);
+        if(physicalHand.DrawnFromLampPocket)handCalibration=LampCorrection(physicalHand,heldGear,handCalibration);
         var historicalHammerHand = handCalibration == null ? HammerHandCorrection(physicalHand) : null;
         handCalibration ??= historicalHammerHand;
         var handPoseCorrection = heldProfile.HandPoseRotation(right);
@@ -31711,6 +31747,13 @@ if(mapOpen){
         }
         var woodBox = _woodMatch?.Holder == physicalHand && _woodMatch.HolderVisual == visual ? _woodMatch : null;
         var wrist = woodBox?.HolderWrist ?? rotationOffset * nativeHandCorrection * handPoseCorrection;
+        bool seatChest=visual!=null && visual.HasNativePalmFrame && StockChestBeam(physicalHand);
+        if(seatChest){
+            // The historical endpoint angles are 48 and 36 degrees in the palm.
+            // Roll the wrist under the lamp to keep the calibrated aim.
+            float cant=Mathf.Lerp(3f,right?-9.5f:-7f,physicalHand.NativeAlternateGripBlend);
+            wrist*=Quaternion.AngleAxis(cant,Vector3.Cross(visual.NativePalmAcross,visual.NativePalmAlong));
+        }
         handObject.transform.SetPositionAndRotation(controller.position, controller.rotation * wrist);
         // The bail is aligned to the actual tracked fist by
         // AlignP5LanternHandleGeometry. Keep the display wrist on the IK target.
@@ -31757,6 +31800,15 @@ if(mapOpen){
             * maximumGripThumbPose;
         var thumbPose = Mathf.Max(
             thumbTouched ? maximumThumbPose : 0f,            gripThumbPose) + thumbCalibration;
+        if(physicalHand.DrawnFromLampPocket && heldGear && IsFlashlightGear(heldGear) && (handCalibration==null || seatChest)){
+            // The ribbed barrel is roughly 58 mm across. Keep the
+            // fingers open enough for it throughout the turn.
+            float open=seatChest?PocketTurn.Clearance(physicalHand.NativeAlternateGripBlend):
+                Mathf.Sin(Mathf.PI*physicalHand.NativeAlternateGripBlend);
+            gripPose=seatChest?(isBareHand?.078f:.052f)*(1-open):(isBareHand?.335f:.31f)-.115f*open;
+            triggerPose=gripPose;
+            thumbPose=seatChest?-.135f-.295f*open:(isBareHand?(right?.105f:.125f):.145f)-.15f*open;
+        }
         // Enclose the wire bail, not the wide body of the lantern.
         if(heldGear && heldGear.m_KeroseneLampItem!=null && handCalibration==null){
             gripPose=isBareHand?.732f:.636f;
@@ -39036,6 +39088,8 @@ if(mapOpen){
         public bool PreservePhysicalPoseOnNativeActivation { get; set; }
         public bool NativeActivatedFromPhysicalGrab { get; set; }
         internal KnifeTurn Turn;
+        internal PocketTurn PocketChange;
+        internal readonly GripCalibrationPose LampDuringTurn=new();
         public bool NativeAlternateGripTarget { get; set; }
         public float NativeAlternateGripBlend { get; set; }
         public Vector3 NativeTransitionPositionOffset { get; set; }
@@ -39066,6 +39120,7 @@ if(mapOpen){
         public bool DirectToolActive { get; set; }
         public bool DirectToolActivationLogged { get; set; }
         public bool PhysicalNativeGripPresentation { get; set; }
+        public bool DrawnFromLampPocket { get; set; }
         public bool NativeEquipDeferredLogged { get; set; }
         public bool BackpackZoneActive { get; set; }
         public BackpackTarget BackpackTarget;
@@ -39144,6 +39199,8 @@ if(mapOpen){
             target.LastNativeVisualPosition = LastNativeVisualPosition;
             target.LastNativeVisualRotation = LastNativeVisualRotation;
             target.PhysicalNativeGripPresentation = PhysicalNativeGripPresentation;
+            target.DrawnFromLampPocket = DrawnFromLampPocket;
+            target.PocketChange = PocketChange;
             target.NativeEquipDeferredLogged = NativeEquipDeferredLogged;
             target.NativeReleasePending = NativeReleasePending;
             target.NativeReleaseCommitAt = NativeReleaseCommitAt;
@@ -39203,6 +39260,8 @@ if(mapOpen){
             LastNativeVisualPosition = Vector3.zero;
             LastNativeVisualRotation = Quaternion.identity;
             PhysicalNativeGripPresentation = false;
+            DrawnFromLampPocket = false;
+            PocketChange = default;
             NativeEquipDeferredLogged = false;
             BackpackTarget = default;
             BackpackZoneActive = false;
@@ -39333,6 +39392,8 @@ if(mapOpen){
             DirectToolActive = false;
             DirectToolActivationLogged = false;
             PhysicalNativeGripPresentation = false;
+            DrawnFromLampPocket = false;
+            PocketChange = default;
             NativeEquipDeferredLogged = false;
             BackpackTarget = default;
             BackpackZoneActive = false;

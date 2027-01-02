@@ -5,7 +5,7 @@ namespace TLDVR.Core;
 internal struct TrailActions
 {
     internal enum Input { Wait, Completed }
-    private bool ready,neutral,wasKey,wasTrigger,opened;
+    private bool ready,neutral,wasKey,wasTrigger,opened,moved,turned;
     private int hand,sector;
     private float fromX,fromY,started;
     private bool pulled,wasGrip;
@@ -13,6 +13,8 @@ internal struct TrailActions
     internal bool Drawn=>pulled;
     internal bool Grasped=>hand!=0;
     internal bool Open=>opened;
+    internal bool Walked=>moved;
+    internal bool Turned=>turned;
     internal bool RightHand=>hand>0;
     internal int Sector=>opened?sector:-1;
 
@@ -22,7 +24,7 @@ internal struct TrailActions
         float lx=0,float lz=0,float rx=0,float rz=0,bool needsTrigger=false)
     {
         if(!focus || (hand<0 && !leftTracked) || (hand>0 && !rightTracked) ||
-           (topic is 4 or 10 or 11 && !leftTracked) || (topic==9 && !rightTracked)){
+           (topic is 4 or 11 && !leftTracked) || (topic==10 && !leftTracked && !rightTracked) || (topic==9 && !rightTracked)){
             this=default;
             return Input.Wait;
         }
@@ -37,7 +39,9 @@ internal struct TrailActions
         }
         if(topic==1 && !left && !right){
             if(stick<.02f && MathF.Abs(turn)<.14f)neutral=true;
-            if(neutral && ((leftTracked && stick>=.16f) || (rightTracked && MathF.Abs(turn)>=.4f)))return Input.Completed;
+            moved|=neutral && leftTracked && stick>=.16f;
+            turned|=neutral && rightTracked && MathF.Abs(turn)>=.4f;
+            if(moved && turned)return Input.Completed;
         }
         if(topic==11 && !left && !right){
             if(down){
@@ -58,11 +62,12 @@ internal struct TrailActions
             }
         }
         if(topic is 4 or 9 or 10){
-            bool rightSide=topic==9;
+            bool rightSide=topic==9 || (topic==10 && (hand!=0?hand>0:right));
+            if(topic==10 && (rightSide?!rightTracked:!leftTracked))return Input.Wait;
             float dx=rightSide?rx:lx,dy=rightSide?ry:ly,dz=rightSide?rz:lz;
             bool grip=rightSide?right:left;
             bool fresh=grip && !wasGrip;
-            wasGrip=grip;
+            wasGrip=left || right;
             bool inside=topic switch{
                 4=>SatchelLayout.Shoulder(false,dx,dy,dz),
                 9=>dx is >.085f and <.46f && dy is >-.36f and <.2f && dz is >-.52f and <-.035f,

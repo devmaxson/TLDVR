@@ -27,18 +27,28 @@ public sealed partial class CoreMod
     private static void P5NativeLoadingAnyKey(ref bool __result)
     {
         var c=Instance;var panel=_p5NativeLoadingPoll;
-        if(__result||c==null||panel==null||!c._sessionStarted||!c._sessionFocused
+        if(c==null||panel==null||!c._sessionStarted||!c._sessionFocused
             ||!panel.gameObject.activeInHierarchy||!panel.m_HoldScreenAfterLoad||panel.m_ContinueToGame
             ||panel.HasPendingSceneLoads||panel.m_ContinueLabel?.gameObject.activeInHierarchy!=true
             ||c._p5LoadingInputFrame==Time.frameCount)return;
+        // While the invitation is visible only its selection can acknowledge
+        // this loading poll. An unrelated button edge must not skip the guide.
+        bool choosing=c.guideOwner==panel && c.guideOpening && c.guideRoot && c.guideRoot.activeInHierarchy;
+        if(choosing || c.PractisingAtQuote)__result=false;
+        if(__result)return;
         // Installed Panel_Loading.Update polls native Rewired AnyButtons only.
         // Supply an actual fresh XR selection edge at that exact poll; retain
         // native loading/quote conditions and its own Continue/fade/cleanup.
         c.SampleMotionControllerInput();
         bool right=c._rightControllerTracked&&c._rightTriggerPressedThisFrame;
         bool left=c._leftControllerTracked&&c._leftTriggerPressedThisFrame;
-        // The voluntary grip is the one native acknowledgement. The
-        // exercises themselves never call Continue or modify its flags.
+        if(choosing){
+            if(c.guideSkip){
+                __result=true;c._p5LoadingInputFrame=Time.frameCount;c._p5LoadingInputEdges++;
+                c.LoggerInstance.Msg("Survival invitation declined through native loading input");
+            }
+            return;
+        }
         if(c.guideContinue && c.PractisingAtQuote){
             c.guideContinue=false;
             __result=true;c._p5LoadingInputFrame=Time.frameCount;c._p5LoadingInputEdges++;

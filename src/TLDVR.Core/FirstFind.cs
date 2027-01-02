@@ -7,6 +7,26 @@ public sealed partial class CoreMod
 {
     private P5HudText firstHint;
     private Texture2D firstInk;
+    private UITexture firstBrush;
+    private float firstSize,firstRecede=-1,firstLevel;
+    private void PaintReveal(float visibility){
+        firstHint.Root.transform.localScale=Vector3.one*(firstSize*Mathf.Lerp(.84f,1f,visibility));
+        firstHint.Label.alpha=visibility;
+        if(firstBrush)firstBrush.alpha=.71f*visibility;
+    }
+    private void FinishPickupHint(){
+        // Freeze at the last world anchor. Do not follow a held item or
+        // select another object while the caption and brush contract.
+        if(firstHint?.Root==null || !firstHint.Root.activeInHierarchy){EndFind();return;}
+        if(firstRecede<0){
+            firstRecede=Time.unscaledTime;
+            firstLevel=Mathf.Clamp01((firstRecede-firstSeenAt)/.26f);
+            firstPickup=true;firstTarget=null;
+        }
+        float t=firstLevel-(Time.unscaledTime-firstRecede)/.26f;
+        if(t<=0){EndFind();return;}
+        PaintReveal(Mathf.SmoothStep(0,1,t));
+    }
     private void PaintFirstHint(){
         // One small shared alpha mask for the caption.
         const int w=192,h=36;
@@ -30,9 +50,10 @@ public sealed partial class CoreMod
             return widget;
         }
         firstHint.Label.depth=4;
-        Badge("Brush",2,748,88,0).color=new Color(.035f,.049f,.059f,.71f);
+        firstBrush=Badge("Brush",2,748,88,0);
+        firstBrush.color=new Color(.035f,.049f,.059f,.71f);
     }
-    private float firstScan,findRemaining,firstSeenAt;
+    private float firstScan,findRemaining,firstSeenAt,firstDepth=1f,firstDepthGoal=1f;
     private GearItem firstTarget;
     private string firstSlot;
     private bool firstPractice,firstPickup;
@@ -47,7 +68,7 @@ public sealed partial class CoreMod
         firstPractice=false;firstPickup=false;firstScan=0;firstTarget=null;firstSlot=null;
         if(firstHint?.Root) UnityEngine.Object.Destroy(firstHint.Root);
         if(firstInk)UnityEngine.Object.Destroy(firstInk);
-        firstInk=null;firstHint=null;
+        firstInk=null;firstHint=null;firstBrush=null;firstRecede=-1;
     }
     private GearItem FindLessonObject(Transform eye){
         // Only while the player requested practice. The current hand target wins
@@ -81,23 +102,24 @@ public sealed partial class CoreMod
     private void UpdateFind(){
         if(!firstPractice)return;
         // A grab can complete between scans, including on a different item.
-        if(firstPickup){EndFind();return;}
+        if(firstPickup){FinishPickupHint();return;}
         if(guideAccepted || !Application.isFocused || (CameraFade.IsFading && CameraFade.CurrentAlpha>.05f) || _handRadialSide!=0 || satchel!=null || !_xrWorldCamera || !PackAvailable){
             if(firstHint?.Root)firstHint.Root.SetActive(false);
             return;
         }
         if((findRemaining-=Time.unscaledDeltaTime)<=0){EndFind();return;}
         if(firstTarget && (firstTarget.m_InPlayerInventory || IsGearOwnedByEitherVrHand(firstTarget))){
-            EndFind();return;
+            FinishPickupHint();return;
         }
         var eye=_xrWorldCamera.transform;
         var now=Time.unscaledTime;
-        if(now>=firstScan){
+        bool probeCaption=now>=firstScan;
+        if(probeCaption){
             firstScan=now+.19f;
             if(SaveGameSystem.GetCurrentSaveName()!=firstSlot){EndFind();return;}
             var next=FindLessonObject(eye);
             if(next!=firstTarget){
-                firstTarget=next;
+                firstTarget=next;firstDepth=firstDepthGoal=1f;
                 if(firstHint?.Root)firstHint.Root.SetActive(false);
             }
         }
@@ -134,14 +156,32 @@ public sealed partial class CoreMod
         var facing=Quaternion.LookRotation(ray,eye.up);
         var up=facing*Vector3.up;
         float scale=Mathf.Clamp(distance,.35f,2.52f);
-        float gap=Mathf.Max(.12f*scale,.08f);
+        float gap=Mathf.Max(.12f*scale,.08f)+TrailTraining.LookDownMargin(-ray.y)*scale;
         float lift=Mathf.Max(0,gap-Vector3.Dot(Vector3.up,up)*.09f);
         var anchor=pos+Vector3.up*.09f+up*lift-ray*Mathf.Min(.08f,.1f*distance);
-        view.SetPositionAndRotation(anchor,Quaternion.LookRotation(anchor-eye.position,eye.up));
+        // The item centre can be clear while the edge of a pew or shelf
+        // masks a word. Check the caption only on the existing search tick.
+        // Pull the whole plane forward along the same sight lines and keep
+        // angular size. Never show hints for objects hidden from the player.
+        var normal=Quaternion.LookRotation(anchor-eye.position,eye.up);
+        var delta=anchor-eye.position;
+        if(probeCaption){
+            firstDepthGoal=1f;
+            for(int i=-2;i<=2;i++){
+                var path=delta+normal*Vector3.right*(.145f*scale*i);
+                float length=path.magnitude;
+                if(length>.15f && ReachRay(eye.position,path/length,length,out var hit))
+                    firstDepthGoal=Mathf.Min(firstDepthGoal,Mathf.Clamp((hit.distance-.06f)/length,
+                        Mathf.Clamp01(.43f/length),1f));
+            }
+        }
+        firstDepth=firstDepthGoal<firstDepth?firstDepthGoal:Mathf.MoveTowards(firstDepth,firstDepthGoal,Time.unscaledDeltaTime*1.4f);
+        view.SetPositionAndRotation(eye.position+delta*firstDepth,normal);
+        scale*=firstDepth;
         // Grow from the object, without modifying its mesh or assigning a
         // new UI layer to the item.
-        float reveal=Mathf.SmoothStep(.84f,1f,(now-firstSeenAt)*6);
-        view.localScale=Vector3.one*(scale*.00079f*reveal);
+        firstSize=scale*.00079f;
+        PaintReveal(Mathf.SmoothStep(0,1,(now-firstSeenAt)/.26f));
 
     }
 }

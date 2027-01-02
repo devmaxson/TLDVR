@@ -5,8 +5,8 @@ namespace TLDVR.Core;
 
 public sealed partial class CoreMod
 {
-    // The verified 2.61 mesh has four connected components. Vertices 0–170
-    // and 839–900 form the actual cylindrical body, separately from its
+    // The verified 2.61 mesh has four connected components. Vertices 0-170
+    // and 839-900 form the actual cylindrical body, separately from its
     // straps and fuse. The same indices exist in the native baked visual.
     private const int NoiseMakerMeshVertexCount = 1123;
     private static readonly Vector3 NoiseMakerBodySize = new(.15702f, .10927f, .10395f);

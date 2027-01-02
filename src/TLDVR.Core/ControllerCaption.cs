@@ -49,15 +49,8 @@ public sealed partial class CoreMod
                 }
             }
         }catch(Exception){ /* Fall back to the current interaction profile. */ }
-        if(includeComponent && component.Length is >0 and <=48 &&
-           !component.Equals("SecondaryButton",StringComparison.OrdinalIgnoreCase)){
-            var text=component.Trim();
-            if(!text.Contains('[') && !text.Contains(']') && !text.Contains('\n')){
-                var caption=ControllerCaption.Key("",text,right,primary);
-                return caption.Length>0?caption:text;
-            }
-        }
-        return ControllerCaption.Key(profile,component,right,primary);
+        return includeComponent?ControllerCaption.Display(profile,component,right,primary):
+            ControllerCaption.Key(profile,component,right,primary);
     }
 
     private string StandHint()
@@ -179,11 +172,26 @@ public sealed partial class CoreMod
 
 internal static class ControllerCaption
 {
+    // Runtime remaps beat the factory layout. A generic usage is not a
+    // hardware label. Keep a reported non-letter control readable verbatim.
+    internal static string Display(string profile,string raw,bool right,bool primary){
+        string text=raw?.Trim()??"";
+        var token=text.Replace(" ","").Replace("_","").ToUpperInvariant();
+        if(text.Length==0 || text.Length>48 || text.Any(char.IsControl) ||
+           text.Contains('[') || text.Contains(']') ||
+           token is "PRIMARYBUTTON" or "SECONDARYBUTTON" or "PRIMARY" or "SECONDARY")
+            return Key(profile,"",right,primary);
+        string mapped=Key("",text,right,primary);
+        return mapped.Length==0?text:mapped;
+    }
     internal static string Key(string profile,string component,bool right,bool primary)
     {
         string token=component.Trim().ToUpperInvariant();
         if(token.StartsWith("BUTTON ",StringComparison.Ordinal))token=token.Substring(7).Trim();
         if(token.EndsWith(" BUTTON",StringComparison.Ordinal))token=token.Substring(0,token.Length-7).Trim();
+        if(token.EndsWith("/CLICK",StringComparison.Ordinal))token=token[..^6];
+        if(token.StartsWith("/USER/HAND/",StringComparison.Ordinal) && token.Contains("/INPUT/"))
+            token=token[(token.LastIndexOf('/')+1)..];
         if(token is "A" or "B" or "X" or "Y")return token;
         // An explicitly reported different control must not inherit a face
         // button caption from the default profile.
@@ -198,7 +206,8 @@ internal static class ControllerCaption
             "/interaction_profiles/oculus/touch_controller" or
             "/interaction_profiles/facebook/touch_controller_pro" or
             "/interaction_profiles/meta/touch_controller_plus" or
-            "/interaction_profiles/hp/mixed_reality_controller" =>
+            "/interaction_profiles/hp/mixed_reality_controller" or
+            "/interaction_profiles/hp/reverb_g2_controller" =>
                  right?(primary?"A":"B"):(primary?"X":"Y"),
             _=>""
         };

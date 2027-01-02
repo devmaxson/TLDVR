@@ -10,7 +10,10 @@ public sealed partial class CoreMod
     private GameObject guideRoot,guidePage;
     private UITexture guideSign,guideMotion;
 
-    private bool guideOpening;
+    private bool guideOpening,guideSkip;
+    private TrailInvitation invitation;
+    private UITexture choiceLine;
+    private float guidePhase, guideMotionAt;
     private UILabel guideHeading,guideIndex,guideBody,startPrompt,guideCue;
     private Transform enlarged;
     private Vector3 nativeSize;
@@ -29,6 +32,10 @@ public sealed partial class CoreMod
         // OnClickNew would also run on a cancelled character creation.
         _harmony.Patch(AccessTools.Method(typeof(Panel_MainMenu),"OnRenameNewSandboxComplete"),
             prefix:new HarmonyMethod(typeof(CoreMod),nameof(StartTrailGuide)));
+        try{
+            _harmony.Patch(AccessTools.Method(typeof(Il2CppTLD.Gear.StartGear),"AddAllToInventory"),
+                postfix:new HarmonyMethod(typeof(CoreMod),nameof(StartLoadoutGranted)));
+        }catch(Exception e){LoggerInstance.Warning("Start gear hook unavailable: "+e.Message);}
     }
 #endif
 
@@ -41,6 +48,7 @@ public sealed partial class CoreMod
             c.RemoveTrailGuide();
             c.guideSlot=SaveGameSystem.GetCurrentSaveName();
             c.guideUntil=Time.realtimeSinceStartup+300;
+            c.startLoadoutUntil=c.guideUntil;
             c.guideBlocked=false;
             c.LoggerInstance.Msg("Survival guide armed on confirmed new game");
         }catch(Exception e){c.LoggerInstance.Warning("Guide setup skipped: "+e.Message);}
@@ -66,8 +74,11 @@ public sealed partial class CoreMod
             return;
         }
         shownPage=page;
+        adjustment=default;
         rehearsal=default;
-        foreach(var icon in spokes)if(icon)icon.alpha=0;
+        HidePracticeWheel(0);
+        wheelAmount=0;feedbackUntil=0;
+        if(page==1){previewHeading=0;walkVector=Vector2.zero;}
         for(int i=0;i<2;i++)keyColumns[i]=KeyColumn(i==1);
         foreach(var part in figure)if(part)part.alpha=0;
         guideMotion.transform.localScale=Vector3.one;
@@ -76,32 +87,40 @@ public sealed partial class CoreMod
             nativeSize=enlarged.localScale;
             enlarged.localScale=new Vector3(nativeSize.x*1.52f,nativeSize.y*1.52f,nativeSize.z);
         }
-        guideHeading.text=w[page];
-        guideBody.text=page==11?"":w[12+page];
+        guideHeading.text=page==0?"":page==3?fittingWords[0]:w[page];
+        guideBody.text=page==3?fittingWords[1]:page==11?"":w[12+page];
         guideCue.text=w[26];
+        guideCue.fontSize=49;
+        guideCue.height=72;
+        guideCue.transform.localPosition=Vector3.up*231;
+        guideBody.transform.localPosition=Vector3.up*(page==0?139:152);
+        guideBody.fontSize=page==3?36:38;
+        guideBody.height=page==3?141:109;
+        guideMotionAt=guideChange;
+        guidePhase=0;
+        choiceLine.gameObject.SetActive(page==0);
         guideIndex.text=page==0?"":guidePages.Index+"  /  "+guidePages.Length;
         bool wheel=page==11;
         guideDisc.gameObject.SetActive(false);
         guideKey.gameObject.SetActive(wheel);
-        guideSign.gameObject.SetActive(!wheel);
-        guideMotion.gameObject.SetActive(!wheel);
-        if(wheel)SetWheelButton();
-        else{
+        guideSign.gameObject.SetActive(page==1);
+        guideMotion.gameObject.SetActive(page is 4 or 9 or 10);
+        if(page==3)SetupFitting();
+        else if(wheel)SetWheelButton();
+        else if(page==1){
             if(!guideArt[page])guideArt[page]=TrailSign(page);
             guideSign.mainTexture=guideArt[page];
-            guideSign.depth=page==7?5:3;
-            guideMotion.depth=6;
-            MotionArt(page);
         }
-        // Only the optional invitation has buttons. Exercise cards have
-        // no navigation controls, including when a device icon is missing.
         skipPrompt.gameObject.SetActive(page==0);
         startPrompt.gameObject.SetActive(page==0);
         if(page==0){
-            skipPrompt.text=w[27];
-            startPrompt.text=w[30];
-            skipPrompt.transform.localPosition=new Vector3(-271,-303,0);
-            startPrompt.transform.localPosition=new Vector3(271,-303,0);
+            skipPrompt.text=w[27];startPrompt.text=w[30];
+            skipPrompt.transform.localPosition=new Vector3(-322,-72,0);
+            startPrompt.transform.localPosition=new Vector3(322,-72,0);
+            invitation=default;guideSkip=false;
+            var key=BoundKey(true,true,true);
+            guideBody.text=w[12].Replace("@",string.IsNullOrWhiteSpace(key)?w[0]:key);
+            guideBody.height=141;guideBody.fontSize=36;
         }
         guideMotion.alpha=0;
         foreach(var k in guideFallback)if(k)k.alpha=0;
@@ -157,11 +176,16 @@ public sealed partial class CoreMod
         guideCurtain=Picture(card,"Night",1288,728,0,1);
         guideCurtain.color=Color.black;
         guideIndex=Words(card,"Step",26,311,42,amber);
+        fittingWords=TrailText.Adjust(Localization.Language);
+        exitCaption=Words(card,"Leave practice",24,-332,38,amber);
+        exitCaption.text=fittingWords[6];exitCaption.alpha=0;
         guideHeading=Words(card,"Heading",49,245,65,snow);
         guideSign=Picture(card,"Illustration",944,384,-106,3);
         guideBody=Words(card,"Instructions",38,152,109,snow);
-        skipPrompt=Words(card,"Skip guide",31,-202,64,amber);skipPrompt.width=487;
-        startPrompt=Words(card,"Start guide",31,-202,64,amber);startPrompt.width=487;
+        skipPrompt=Words(card,"Skip guide",44,-72,81,snow);skipPrompt.width=402;
+        choiceLine=Picture(card,"Look progress",235,4,-117,8);
+        choiceLine.color=amber;choiceLine.alpha=0;
+        startPrompt=Words(card,"Start guide",44,-72,81,snow);startPrompt.width=402;
         guideKey=Words(card,"Wheel key",60,-86,104,amber);guideKey.width=290;
         guideDisc=Picture(card,"Wheel button",130,130,-86,6);
         guideMotion=Picture(card,"Movement",284,284,-106,6);
@@ -173,6 +197,35 @@ public sealed partial class CoreMod
         guideOpening=true;
         SetTrailText();
         LoggerInstance.Msg("Survival guide available on native hold");
+    }
+
+    private int LookAtInvitation(Transform eye,bool focused,float age){
+        if(!eye || !_menuQuad || guideSkip)return 0;
+        // Project both choice centres through the real anchored loading quad.
+        // The labels themselves live in the desktop capture camera.
+        float Angle(UILabel label){
+            var v=_desktopUiCamera.WorldToViewportPoint(label.transform.position);
+            var position=_menuQuad.transform.TransformPoint(new Vector3(v.x-.5f,v.y-.5f,0));
+            return Vector3.Angle(eye.forward,position-eye.position);
+        }
+        var stick=ApplyControllerDeadzone(_rightControllerStick,.18f);
+        var pick=invitation.Read(Angle(skipPrompt),Angle(startPrompt),Time.unscaledDeltaTime,
+            focused && age>.45f,_rightControllerTracked && _rightPrimaryButton.Held,
+            _rightControllerTracked && _rightPrimaryButton.PressedThisFrame,
+            stick.x,stick.y,_rightControllerTracked && _p5LookStickReadable);
+        float v=invitation.Progress,t=invitation.Directional && invitation.Target!=0?1f:v*(.35f+.65f*v);
+        void Paint(UILabel label,int side){
+            bool selected=side==invitation.Target;
+            label.color=Color.Lerp(new Color(.94f,.96f,.98f),
+                selected?new Color(1,.90f,.67f):new Color(.83f,.87f,.88f),t);
+            label.transform.localScale=Vector3.one*(1+(selected?.19f*t:0f));
+        }
+        Paint(startPrompt,1);Paint(skipPrompt,-1);
+        choiceLine.transform.localPosition=new Vector3(invitation.Target*322,-119,0);
+        choiceLine.transform.localScale=new Vector3(Mathf.Max(.002f,v),1,1);
+        choiceLine.alpha=v>0?.95f:0;
+        if(pick!=0)LoggerInstance.Msg("Survival invitation "+(invitation.Directional?"stick ":"gaze ")+(pick>0?"practice":"play")+" dwell="+v);
+        return pick;
     }
 
     private void ShowTrailGuide(Panel_Loading panel,Transform eye)
@@ -211,7 +264,7 @@ public sealed partial class CoreMod
             if(ready && !guideRoot)CreateTrailGuide(panel);
             if(!guideRoot)return;
             guideRoot.SetActive(ready);
-            if(!ready){rehearsal=default;guidePages.Step(false,false,false,Time.frameCount);return;}
+            if(!ready){invitation=default;rehearsal=default;return;}
             SampleMotionControllerInput();
             bool left=_leftControllerTracked && _leftGripButton.Held;
             bool right=_rightControllerTracked && _rightGripButton.Held;
@@ -229,11 +282,29 @@ public sealed partial class CoreMod
             }
             if(guidePages.Finished)return;
             bool focused=_sessionFocused && (_leftControllerTracked || _rightControllerTracked);
-            var input=ReadRehearsal(focused,left,right,now);
+            int choice=guideOpening?LookAtInvitation(eye,focused,now-guideChange):0;
+            if(choice<0){guideSkip=true;return;}
+            if(guideAccepted && guideExit.Cancel(focused,_leftControllerTracked && _rightControllerTracked,
+                _leftTriggerHeld,_rightTriggerHeld,now)){
+                guideCancelled=true;guideClosing=now;
+                LoggerInstance.Msg("Survival practice ended by both triggers");
+                return;
+            }
+            if(guideAccepted)exitCaption.alpha=guideExit.Progress>0?1:Mathf.SmoothStep(0,.82f,(now-guideChange-10)*2);
+            bool cancelling=_leftTriggerHeld && _rightTriggerHeld;
+            if(cancelling){adjustment=default;rehearsal=default;}
+            var input=cancelling?TrailActions.Input.Wait:feedbackUntil>0?TrailActions.Input.Completed:ReadRehearsal(focused,left,right,now);
             bool success=input==TrailActions.Input.Completed;
+            if(success && shownPage is 1 or 11 or 4 or 3){
+                // Even a quick flick should leave visible feedback before the next exercise.
+                if(feedbackUntil==0)feedbackUntil=now+(shownPage==1?.86f:shownPage==4?.64f:.48f);
+                success=now>=feedbackUntil;
+            }
+            if(shownPage==1 && guidePlanned)PreviewMotion(now);
             bool pulseRight=previousPage==0?right:
+                guidePages.Topic==3?guideSite!=PracticeSite.LeftHip:
                 guidePages.Topic==1?Mathf.Abs(_rightControllerStick.x)>=.4f:rehearsal.RightHand;
-            if(guidePages.Step(focused,left,right,Time.frameCount,success)){
+            if(guidePages.Step(focused,choice>0,Time.frameCount,success)){
                 if(guideOpening)AcceptTrailGuide(now);
                 guideOpening=false;
                 if(guidePages.Finished)LoggerInstance.Msg("Survival guide exercises complete");
@@ -264,66 +335,57 @@ public sealed partial class CoreMod
     private void AnimateGuide(float age){
         float phase=Mathf.Repeat(Mathf.Max(0,age-.13f),3.05f);
         float t=Mathf.SmoothStep(0,1,(phase-.28f)/1.69f);
-        float arc=Mathf.PI*t;
-        float pulse=.84f-.16f*Mathf.Cos(phase*5.15f);
+        float pulse=.78f-.22f*Mathf.Cos(age*5.15f);
+        if(shownPage==3){
+            PaintFitting(guideSign.alpha,pulse);
+            return;
+        }
         if(shownPage==11){
             PaintWheel(guideSign.alpha,pulse);
             return;
         }
-        bool release=shownPage!=4 && Mathf.Repeat(Mathf.Max(0,age-.13f),6.1f)>3.05f;
-        if(shownPage==7 && release)t=1-t;
-        if(shownPage==4 && rehearsal.Grasped)t=guideDraw;
-        if(shownPage is 9 or 10 && rehearsal.Grasped){release=rehearsal.Drawn;t=release?1-guideDraw:guideDraw;}
-        if(shownPage is 4 or 9 or 10){
-            int id=shownPage switch{
-                4=>4,10=>release?14:10,
-                _=>release?(shoulderArt==13?9:shoulderArt+1):shoulderArt
-            };
-            MotionArt(id);
-            if(release)t=1-t;
-            // Keep the handle on the moving palm. The shoulder conceals
-            // the start of the pull, then the forearm crosses the chest.
-            int depth=shownPage!=10 && t<.24f?2:6;
-            if(guideMotion.depth!=depth)guideMotion.depth=depth;
-        }
-        (float x,float y,float tilt)=shownPage switch{
-            0=>(502,160,0),
-            1=>(530,374-27*t,0),
-            2=>(675-232*t,192+17*t-57*Mathf.Sin(arc),18*t),
-            3=>(530,75+76*t,0),
-            4=>(477-13*Mathf.Sin(arc),126+65*t,13*(1-t)),
-            5=>(512+51*t+19*Mathf.Sin(6*arc),224+81*Mathf.Cos(6*arc)-22*t,22*Mathf.Sin(6*arc)),
-            6=>(661,112+159*t,0),
-            7=>(565+65*t,223-114*t,17*t),
-            8=>(369+235*t,252+41*Mathf.Sin(arc)-133*t*t,66*(1-t*t)),
-            9=>(651-54*t,178-62*t-51*Mathf.Sin(arc),33*(1-t)),
-            _=>(490-68*t,152+51*t,43*t)
-        };
-        // Draw and return are one continuous cycle. Stop at each end
-        // before reversing, so the wrist never resets in a single frame.
-        var highlight=shownPage switch {1=>4,3 or 7=>2,_=>1};
         var a=guideSign.alpha;
-        KeyCue(0,shownPage==0?2:highlight,shownPage==9?0:a);
-        KeyCue(1,shownPage==0?1:highlight,shownPage is 4 or 10?0:a);
-        var layer=guideMotion.transform;
-        layer.localPosition=new Vector3((x-530)*.89f,-106+(216-y)*.89f,0);
-        layer.localRotation=Quaternion.Euler(0,0,tilt);
-        guideMotion.alpha=guideSign.alpha*pulse*(shownPage==0?1:Mathf.SmoothStep(0,1,phase*5)*Mathf.SmoothStep(1,0,(phase-2.51f)*2));
-        try{
-            GuideFigure(shownPage,t,a);
-            if(figureRows==5 && (shownPage is 4 or 7 or 9 or 10))guideMotion.alpha=a*(shownPage==9?.9f+.1f*pulse:pulse);
-        }catch(Exception e){FigureFallback(e);}
+        bool carrying=shownPage is 4 or 9 or 10;
+        bool right=shownPage is 9 or 10;
+        KeyCue(0,shownPage==1?4:1,shownPage==1?a*(rehearsal.Walked?.46f:1):carrying && !right?a:0);
+        KeyCue(1,shownPage==1?4:1,shownPage==1?a*(rehearsal.Turned?.46f:1):carrying && right?a:0);
+        if(carrying){
+            // Rest, draw, rest, return. Never teleport a pack to the shoulder
+            // on a loop boundary. Follow the actual grip during the attempt.
+            float cycle=Mathf.Repeat(age,5.6f);
+            float demo=Mathf.SmoothStep(0,1,(cycle-.45f)/1.62f)*
+                       Mathf.SmoothStep(1,0,(cycle-3.27f)/1.7f);
+            bool release=rehearsal.Grasped?rehearsal.Drawn:cycle>=2.8f && cycle<5.12f;
+            float delta=Mathf.Clamp(age+guideChange-guideMotionAt,0,.1f);
+            guideMotionAt=age+guideChange;
+            float goal=rehearsal.Grasped?guideDraw:demo;
+            guidePhase=Mathf.MoveTowards(guidePhase,goal,delta*(shownPage==10?4:2.55f));
+            t=guidePhase;
+            int id=shownPage==4?(release?11:4):shownPage==10?(release?14:10):
+                release?(shoulderArt==13?9:shoulderArt+1):shoulderArt;
+            MotionArt(id);
+            int depth=shownPage!=10 && t<.46f?2:6;
+            if(guideMotion.depth!=depth)guideMotion.depth=depth;
+            guideMotion.alpha=a*pulse;
+        }
+        try{GuideFigure(shownPage,t,a);}
+        catch(Exception e){FigureFallback(e);}
     }
 
     private void RemoveTrailGuide()
     {
         ReleaseGuideClock();
+        ClearFitting();
         guideAccepted=guideContinue=guidePlanned=false;
         if(_p5LoadingBackdropMaterial)_p5LoadingBackdropMaterial.color=Color.black;
         if(enlarged){enlarged.localScale=nativeSize;enlarged=null;}
         guideUntil=0;guideSlot=null;guideOwner=null;guidePages=default;
         rehearsal=default;
+        DropLessonArms();
         Array.Clear(spokes,0,spokes.Length);
+        Array.Clear(lessonIcons,0,lessonIcons.Length);
+        Array.Clear(idleIcon,0,idleIcon.Length);
+        wheelPointer=null;lessonArtTried=false;
         if(dotInk)Object.Destroy(dotInk);
         dotInk=null;
         ReleaseIllustrations();
@@ -331,7 +393,7 @@ public sealed partial class CoreMod
         guideRoot=null;guidePage=null;
         if(guideButton)Object.Destroy(guideButton);
         guideButton=null;guideButtonName=null;guideKey=null;guideDisc=null;
-        guideOpening=false;guideMotion=null;
+        guideOpening=guideSkip=false;choiceLine=null;invitation=default;guideMotion=null;
         guideClosing=-1;guideCurtain=null;skipPrompt=null;
         for(int i=0;i<guideLayers.Length;i++){if(guideLayers[i])Object.Destroy(guideLayers[i]);guideLayers[i]=null;}
         guideSign=null;guideHeading=guideBody=startPrompt=guideIndex=guideCue=null;

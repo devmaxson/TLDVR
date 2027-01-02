@@ -40,7 +40,7 @@ def build_payload(core, diagnostics, runtime_data, version, out, prior_payload=N
     csc = Path(os.environ['WINDIR']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     with tempfile.TemporaryDirectory(prefix='TLDVR-Payload-') as folder:
         observer = Path(folder) / 'SessionLog.exe'
-        if version in ('0.9.3', '0.9.4', '0.9.3.1', '0.9.3.2'):
+        if version in ('0.9.3', '0.9.4', '0.9.3.1', '0.9.3.2', '0.9.5'):
             release_logger(prior_payload, observer)
         else:
             subprocess.run([str(csc), '/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/debug-',

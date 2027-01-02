@@ -23,7 +23,9 @@ On first install, setup downloads about 590 MB of tools, including portable Blen
 
 **Game starts in flatscreen?** Connect your headset before launching the game. If you use SteamVR, check that it is running and set as your OpenXR runtime. Remove `--no-mods` from Steam launch options if present. Run setup again, check the game folder and choose **Repair**. If it still starts flat, see [Bugs and feedback](#bugs-and-feedback).
 
-**Having trouble picking things up from the floor?** While seated, click the right stick to crouch, then lower your hand and grip the item. If the floor feels too low while standing, check your VR floor level and calibrate again. You can also add up to 15 cm of **Interaction reach** on page 2 of **VR Options**.
+**Grey screen with sound?** Check whether the game is visible on your monitor. Include that detail, your OpenXR runtime and the log from that launch in [your report](#bugs-and-feedback).
+
+**Having trouble picking things up from the floor?** While seated, click the right stick to crouch, then lower your hand and grip the item. If the floor feels too low while standing, check your VR floor level and calibrate again. You can also add up to 15 cm of **Interaction reach** in **VR Options**.
 
 **Windows blocked access to a folder?** Open **Windows Security → Protection history**. If the alert says **Controlled folder access** and shows the TLDVR setup you downloaded here trying to write to your game folder, you can choose **Allow on device** for that setup and run it again. If a different app was blocked, include a screenshot of the alert in your report.
 
@@ -71,19 +73,26 @@ The controls below use Quest button names. Your OpenXR bindings may be different
 
 **Learning the controls**
 
-When starting a new Survival game, squeeze either **Grip** at the loading screen to start the optional guide. Press **Trigger** at the opening prompt to skip it.
+When you start a new Survival game, look at **Start tutorial** or **Skip tutorial**, or point the right stick towards your choice. Keep it selected for three seconds or press **A** on the right controller to confirm straight away.
 
-Complete each exercise to continue. Move a stick, hold **Grip** to practise picking something up, then choose an option on the practice wheel. With **Hand** selected, hold the button shown, move your left hand towards a dot and release the button. With **Stick** selected, tap the button, point the left stick at a dot and squeeze **Left Trigger**.
+Move the left stick to walk and the right stick to turn. Then open the radial menu and choose an option. The tutorial uses your **Radial menu controls** setting. It won't use an item.
 
-The guide checks your starting gear while the screen is still dark. Backpack practice only appears if you start with the Technical Backpack. You can still use the standard backpack in VR without the upgrade. The shoulder holster and flashlight exercises only appear if the matching gear is available. These exercises won't use or move anything in your inventory.
+- **Hand** - Hold the button shown, move your left hand towards an option and release the button
+- **Stick** - Tap the button shown, point the left stick at an option and press the left trigger
 
-After the last exercise, the screen fades into your game. Look at a nearby loose item to see a pickup hint. The hint follows the item you're looking at and ends when you pick something up or after two minutes of play.
+The rest depends on your starting gear. You can practise drawing and returning a shoulder weapon or a flashlight, moving a holster or pulling your pack forwards. The backpack exercise only appears if you start with the **Technical Backpack**. Practice leaves your inventory and holster positions unchanged.
+
+Complete each action to continue. To leave early, hold both triggers for a second and a half. Practice ends automatically after two minutes.
+
+Once the world fades in, look at a nearby loose item to see how to pick it up. The hint disappears after your first pickup or two minutes of play.
 
 **Distance grab and backpack**
 
 Turn on **Distance grab** in **VR Options**. Point your free hand at a loose item and hold **Grip** when the ring appears. You can still pick things up directly. Use **Trigger** for containers.
 
-Reach over your left shoulder and hold **Grip** to pull your backpack in front of you. If a weapon occupies that shoulder, hold **Trigger** before gripping. Take an item with your free hand or release it in a slot. Let go of the pack to put it back.
+You can use the physical backpack from the start, even without the **Technical Backpack**. Reach over your left shoulder and hold **Grip** to pull it in front of you. If a weapon occupies that shoulder, hold **Trigger** before gripping.
+
+Use your free hand to take an item or release it in a slot. Grip the arrows at the bottom to turn pages. To browse by category, open the regular inventory. Let go of the pack to put it back.
 
 **Bandages and wildlife**
 
@@ -157,7 +166,9 @@ Hand selection is the default for the radial menu.
 
 **Adjusting holsters**
 
-Hold **Grip** on a holstered item and pull it out straight away. Release **Grip** over the matching slot to put it back. The right shoulder takes a rifle, bow or hatchet. The technical backpack reserves the left shoulder for the pack. Your flashlight goes on the left side of your chest.
+Hold **Grip** on a holstered item and pull it out straight away. Release **Grip** over the matching slot to put it back. At the start of a new Survival game, your holsters fill once from the gear you already have. The right shoulder takes a rifle first, then a bow or hatchet. The left shoulder can hold a second long weapon or tool until you get the **Technical Backpack**.
+
+Your revolver goes on your right hip, your flare gun on your left hip, your knife on your left forearm and your flashlight on the left side of your chest. If you have more than one rifle or revolver, the one with the most rounds loaded takes priority.
 
 To adjust a holster, empty both hands and hold **Grip** still on the holster for two seconds. Once you feel the vibration, move or rotate it and release **Grip** to save.
 

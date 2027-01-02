@@ -115,8 +115,12 @@ public sealed partial class CoreMod
             // Populate only on opening. Periodic refreshes and a successful
             // take must not move a bow out of the grid into the vacated rail.
             if(!p.RailsLoaded){
+                if(technicalStrap && displacedLeft && !p.Rails[0] && LongPackGear(displacedLeft)
+                    && current.Remove(displacedLeft))p.Rails[0]=displacedLeft;
                 for(int i=0;i<2;i++){
-                    int at=current.FindIndex(LongPackGear);
+                    if(p.Rails[i])continue;
+                    int at=current.FindIndex(g=>g!=_p5WeaponSlots[2].Gear && LongPackGear(g));
+                    if(at<0)at=current.FindIndex(LongPackGear);
                     if(at<0)break;
                     p.Rails[i]=current[at];current.RemoveAt(at);
                 }
@@ -150,7 +154,7 @@ public sealed partial class CoreMod
         if(!gear)return false;
         var name=SafeGearName(gear,null);
         if(string.IsNullOrEmpty(name))return false;
-        return GripProfiles.Resolve(name,false).Kind is GripProfileKind.Rifle or GripProfileKind.Bow or GripProfileKind.Hatchet;
+        return gear.m_GunItem?.m_GunType==GunType.Rifle || GripProfiles.Resolve(name,false).Kind is GripProfileKind.Rifle or GripProfileKind.Bow or GripProfileKind.Hatchet;
     }
     private void UpdatePackTitle(FieldPack p)
     {

@@ -68,7 +68,7 @@ partial class Setup {
         readonly string folderHint=L("Wähle über „Durchsuchen“ die Datei tld.exe im Spielordner aus.","Choose Browse and select tld.exe in the game folder.");
         internal Page(string initial){
             AutoScaleMode=AutoScaleMode.None;Font=Type("Segoe UI",16);
-            ClientSize=new Size(836,558);Text="The Long Dark VR – "+Version;
+            ClientSize=new Size(836,558);Text="The Long Dark VR - "+Version;
             StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.None;MaximizeBox=false;
             BackColor=Ink;ForeColor=Ice;Header();
             var title=LabelAt(L("Installationsordner","Installation folder"),39,169,755,31,26,Ice);
@@ -140,7 +140,7 @@ partial class Setup {
             browse.Enabled=path.Enabled=true;
             close.Text=L("Abbrechen","Cancel");close.Visible=true;
             vr.ForeColor=loader.ForeColor=xr.ForeColor=Pale;
-            vr.Text=loader.Text=xr.Text="–";
+            vr.Text=loader.Text=xr.Text="-";
             go.Text=L("Installieren","Install");undo.Text=L("Mod entfernen","Remove mod");note.Text=folderHint;
             state.Text=L("Spielordner auswählen","Choose the game folder");
         }

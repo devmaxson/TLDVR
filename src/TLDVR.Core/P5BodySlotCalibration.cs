@@ -23,7 +23,7 @@ public sealed partial class CoreMod
     private Quaternion P5SlotRotation(string key)=>key==_p5SlotDragKey?previewRotation:_gripCalibrationPoses.TryGetValue(key,out var pose)?Quaternion.Euler(pose.Euler):Quaternion.identity;
     // Empty hand only. Moving away immediately replays the ordinary draw
     // edge to the existing inventory owner. A hold never equips an item.
-    private const float SlotHoldSeconds=2f;
+    private const float SlotHoldSeconds=TrailTraining.HoldSeconds;
     private bool holsterEditFault;
     private string slotWait;
     private bool slotSide;

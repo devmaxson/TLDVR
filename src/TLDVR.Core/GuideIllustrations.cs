@@ -133,7 +133,7 @@ public sealed partial class CoreMod
                             pixels[i]=paint[i];
                     }
                 }
-                var image=figure[part]=GuideLayer("Inventory layer "+part,192,384,part==0?4:(part&1)==1?5:7);
+                var image=figure[part]=GuideLayer("Inventory layer "+part,192,384,part==0?4:(part&1)==1?7:8);
                 var map=new Texture2D(W,H,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp};
                 image.mainTexture=map;map.SetPixels32(pixels);map.Apply(false,true);
             }
@@ -147,19 +147,20 @@ public sealed partial class CoreMod
     }
 
     private void GuideFigure(int page,float t,float visibility){
-        bool active=page is 0 or 1 or 4 or 7 or 9 or 10;
+        bool active=page is 0 or 1 or 3 or 4 or 7 or 9 or 10;
         if(!active || figureFailed){
             foreach(var p in figure)if(p)p.alpha=0;
             return;
         }
         BuildFigure();
         if(figureRows==0)return;
-        Vector3 centre=new(0,page==0?-102:-94,0);
-        float k=page==0?.63f:.75f;
-        void Pose(int index,Vector3 original,Vector3 target,Quaternion r){
+        Vector3 centre=new(0,page==0?-85:page==9?-119:-94,0);
+        float k=page==0?.71f:page==9?.685f:.75f;
+        void Pose(int index,Vector3 original,Vector3 target,Quaternion r,float projection=1){
             var image=figure[index];
             image.alpha=visibility;
-            image.transform.localScale=Vector3.one*(k/.75f);
+            image.transform.localScale=new Vector3(1,projection,1)*(k/.75f);
+            original.y*=projection;
             image.transform.localRotation=r;
             image.transform.localPosition=centre+k*(target-r*original);
         }
@@ -171,25 +172,58 @@ public sealed partial class CoreMod
             Vector3 palm=new(side*86,guideWoman?-29:-14,0);
             // Joint rotations in the inventory figure's own plane. The handle
             // and hand share one endpoint in both directions of travel.
-            float arm=0,fore=0;
-            bool pack=page==4 && side>0,axe=page==9 && side<0,light=page==10 && side>0;
-            if(pack){arm=Mathf.Lerp(50,34,t);fore=Mathf.Lerp(-142,-44,t)+Mathf.Sin(t*Mathf.PI)*8;}
-            if(axe){arm=Mathf.Lerp(55,39,t);fore=Mathf.Lerp(-133,-20,t);}
-            if(light){arm=Mathf.Lerp(37,51,t);fore=Mathf.Lerp(-113,-42,t);}
-            if(page==7 && side<0){arm=13;fore=Mathf.Lerp(-36,-99,t);}
-            var upper=Quaternion.Euler(0,0,arm*side);
-            var lower=Quaternion.Euler(0,0,fore*side);
+            bool pack=page==4 && side>0,weapon=page==9 && side<0;
+            bool light=page==10 && side<0;
+            bool high=pack || weapon;
+            // Both arm layers stay visible. Only the carried object changes depth.
+            float projection=1;
+            var upper=Quaternion.identity;
+            var lower=Quaternion.identity;
+            if(page==3 && guideSite==PracticeSite.Forearm && side>0){
+                upper=Quaternion.Euler(0,0,12);lower=Quaternion.Euler(0,0,-24);
+            }
+            if(high){
+                // Lift the elbow outside the outline. The hand starts on the
+                // far side of the neck, clears the shoulder and rolls forward.
+                float rise=Mathf.SmoothStep(0,1,t/.44f);
+                float down=Mathf.SmoothStep(0,1,(t-.44f)/.56f);
+                float pitch=Mathf.Lerp(58f,65f,rise)-down*19;
+                var aim=Quaternion.Euler(0,0,side*pitch)*Vector3.down;
+                upper=Quaternion.Euler(0,0,Vector3.SignedAngle(elbow-shoulder,aim,Vector3.forward));
+                var joint=shoulder+upper*(elbow-shoulder);
+                var wrist=new Vector3(side*(46+70*rise+16*Mathf.Sin(down*Mathf.PI)-(pack?79:64)*down),
+                    shoulder.y+18+27*rise-(pack?135:162)*down,0);
+                // The elbow points towards the viewer as the forearm comes
+                // around it. Shorten its projection, never stretch the hand.
+                var goal=wrist-joint;
+                projection=Mathf.Clamp(goal.magnitude/(palm-elbow).magnitude,.38f,1);
+                var local=palm-elbow;local.y*=projection;
+                lower=Quaternion.Euler(0,0,Vector3.SignedAngle(local,goal,Vector3.forward));
+            }else if(light){
+                var wrist=Vector3.Lerp(new Vector3(44,shoulder.y-57,0),new Vector3(side*86,shoulder.y-111,0),t)
+                    +Vector3.up*(Mathf.Sin(t*Mathf.PI)*17);
+                var dir=(wrist-shoulder).normalized;
+                var a=(elbow-shoulder).magnitude;
+                var b=(palm-elbow).magnitude;
+                var d=Mathf.Clamp((wrist-shoulder).magnitude,Mathf.Abs(a-b)+.2f,a+b-.2f);
+                var u=(d*d+a*a-b*b)/(2*d);
+                var hingeGoal=shoulder+dir*u+new Vector3(-dir.y,dir.x,0)*(side*Mathf.Sqrt(Mathf.Max(0,a*a-u*u)));
+                upper=Quaternion.Euler(0,0,Vector3.SignedAngle(elbow-shoulder,hingeGoal-shoulder,Vector3.forward));
+                lower=Quaternion.Euler(0,0,Vector3.SignedAngle(palm-elbow,shoulder+dir*d-hingeGoal,Vector3.forward));
+            }
             var hinge=shoulder+upper*(elbow-shoulder);
             Pose(index,shoulder,shoulder,upper);
-            Pose(index+1,elbow,hinge,lower);
-            if(pack || axe || light || (page==7 && side<0)){
-                var tip=centre+k*(hinge+lower*(palm-elbow));
-                var angle=pack?10*(1-t):axe?Mathf.Lerp(-187,-27,t):light?16:0;
+            Pose(index+1,elbow,hinge,lower,projection);
+            if(pack || weapon || light){
+                var local=palm-elbow;local.y*=projection;
+                var tip=centre+k*(hinge+lower*local);
+                float swing=Mathf.Sin(t*Mathf.PI);
+                float angle=pack?-14*swing-3*t:weapon?(8+16*swing):4+side*22*t;
                 var r=Quaternion.Euler(0,0,angle);
-                float scale=axe?.91f:pack?.93f:light?.77f:1;
+                float scale=weapon?Mathf.Lerp(.68f,.89f,Mathf.SmoothStep(0,1,(t-.46f)/.54f)):pack?Mathf.Lerp(.72f,1.05f,t):.80f;
                 guideMotion.transform.localScale=Vector3.one*scale;
                 guideMotion.transform.localRotation=r;
-                guideMotion.transform.localPosition=tip+r*(Vector3.up*(pack?-58:axe?16:light?6:0)*scale);
+                guideMotion.transform.localPosition=tip+r*(Vector3.up*(pack?-64:weapon?2:5)*scale);
             }
         }
     }

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.5
+
+- Practise moving, turning and using the radial menu before a new Survival game fades in
+- Look at your choice or use the right stick to start or skip the tutorial
+- The tutorial uses your radial menu settings and advances when you complete each exercise
+- Your holsters now fill from your starting gear, giving priority to loaded rifles and revolvers
+- Practise drawing your gear and moving a holster without changing your setup
+- Backpack practice only appears if you start with the Technical Backpack
+- A pickup hint follows nearby items until you pick something up or play for two minutes
+- Improved the flashlight grip and the transition between grips in both hands
+- Hold both triggers to leave practice early if you get stuck
+
+### Known issues in 0.9.5
+
+- Opening the Journal can still freeze the image in your headset while the game keeps running. I would avoid the Journal for now
+- Thick gloves can hide where your fingers meet the ears or legs of a stunned animal
+- Some interactions have only been tested in the simulator
+
 ## 0.9.3 Hotfix 2 (0.9.3.2)
 
 - The optional Survival tutorial now finishes before the starting area fades into view

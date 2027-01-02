@@ -75,7 +75,7 @@ internal struct WildlifeContact
                     if(d<faceGap){faceGap=d;face=i;}
                     continue;
                 }
-                // The first loop above the front paw is already at 56–74 mm
+                // The first loop above the front paw is already at 56-74 mm
                 // on both rabbit bodies. Keep the arm up to that loop in the
                 // leg zone while excluding the medial belly and chest.
                 bool frontAnkle=a.y<=.075f && a.z>.085f && Mathf.Abs(a.x)>.011f;

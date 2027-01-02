@@ -8,14 +8,14 @@ public sealed partial class CoreMod
     // not rolled the starting gear yet. Accepting the invitation acknowledges
     // that quote once. Retain the existing stereo cover across the handoff.
     private bool guideAccepted,guideContinue,guidePlanned;
-    private float guideScale,guideHeartbeat,guideAcceptedAt;
+    private float guideScale,guideHeartbeat,guideAcceptedAt,guideBeganAt;
     private int guideInventoryFrame;
     private void AcceptTrailGuide(float now){
         guideAccepted=guideContinue=true;
         // A deflected tutorial stick must return to neutral before walking
         // or turning. Native input can be polled even at a time scale of 0.
         _p5WalkArmedGeneration=_p5LookArmedGeneration=int.MinValue;
-        guideAcceptedAt=guideHeartbeat=now;
+        guideBeganAt=guideAcceptedAt=guideHeartbeat=now;
         guideInventoryFrame=-1;
         guideSlot=SaveGameSystem.GetCurrentSaveName();
         // Keep the NGUI surface in the same capture camera when the original
@@ -37,9 +37,9 @@ public sealed partial class CoreMod
         if(!guideAccepted)return;
         float now=Time.realtimeSinceStartup;
         if(!_sessionStarted || !guideRoot || !_xrWorldCamera || !_menuQuad ||
-           now-guideHeartbeat>3f || now-guideAcceptedAt>300f ||
+           now-guideHeartbeat>3f || now-guideBeganAt>=TrailTraining.Limit ||
            (guidePlanned && guideClosing<0 && (GameManager.m_IsPaused || GameManager.m_GlobalTimeScale!=0))){
-            LoggerInstance.Warning($"Survival guide released on interruption, session={_sessionStarted}, capture={guideRoot && _menuQuad && _xrWorldCamera}, paused={GameManager.m_IsPaused}, global={GameManager.m_GlobalTimeScale}, scale={Time.timeScale}, age={now-guideHeartbeat}");
+            LoggerInstance.Warning($"Survival guide released on interruption, session={_sessionStarted}, capture={guideRoot && _menuQuad && _xrWorldCamera}, paused={GameManager.m_IsPaused}, global={GameManager.m_GlobalTimeScale}, scale={Time.timeScale}, heartbeat={now-guideHeartbeat} elapsed={now-guideBeganAt}");
             EndP5LoadingPresentation();
         }
     }
@@ -49,14 +49,60 @@ public sealed partial class CoreMod
         EndFind();
     }
 
+    private Vector3 guideLocalOrigin,guideOrigin;
+    private Quaternion guideYaw;
+    private bool guideHasBase;
+
+    // TLD may lower the player onto terrain several frames after giving
+    // starting gear. Follow the world base, never the tracked head motion.
+    private void PlacePractice(Transform view,bool first){
+        if(first){
+            guideHasBase=false;
+            guideYaw=Quaternion.Euler(0,view.eulerAngles.y,0);
+        }
+        var point=view.position;
+        if(_trackingOriginCaptured && _p0LateWorldBaseFrame>=Time.frameCount-1){
+            if(!guideHasBase){
+                guideLocalOrigin=_p0LateWorldBaseRotation*(Quaternion.Inverse(_trackingOriginRotation)*
+                    (_p5LastViewHeadPosition-_trackingOriginPosition));
+                guideHasBase=true;
+            }
+            point=_p0LateWorldBasePosition+guideLocalOrigin;
+        }else if(!first)return;
+        if(!float.IsFinite(point.sqrMagnitude))return;
+        if(!first && (point-guideOrigin).sqrMagnitude<.0001f)return;
+        guideOrigin=point;
+        _menuQuad.transform.SetPositionAndRotation(point+guideYaw*Vector3.forward*1.6f,guideYaw);
+        if(groundMist)groundMist.SetVector("_Origin",point-Vector3.up*1.52f);
+    }
+
+    private float feedbackUntil,previewHeading;
+    private Vector2 walkVector;
+    // Rotate only the projected lesson around the tracked origin. The actual
+    // save faces its original direction on release, even at a cliff spawn.
+    private void PreviewMotion(float now){
+        float dt=Mathf.Min(.075f,Time.unscaledDeltaTime);
+        float hold=feedbackUntil>0?Mathf.SmoothStep(0,1,(feedbackUntil-now)/.37f):1;
+        if(_sessionFocused && rehearsal.Walked && _leftControllerTracked && feedbackUntil==0){
+            walkVector=Vector2.ClampMagnitude(walkVector+ApplyControllerDeadzone(_leftControllerStick,.16f)*dt*1.6f,1);
+        }
+        if(_sessionFocused && rehearsal.Turned && _rightControllerTracked){
+            float turn=ApplyControllerDeadzone(_rightControllerStick,.18f).x;
+            previewHeading=Mathf.Clamp(previewHeading+turn*dt*56,-13,13);
+        }
+        var facing=guideYaw*Quaternion.Euler(0,-hold*previewHeading,0);
+        var delta=new Vector3(walkVector.x,0,walkVector.y)*hold;
+        var center=guideOrigin-guideYaw*(delta*.185f);
+        _menuQuad.transform.SetPositionAndRotation(center+facing*Vector3.forward*1.6f,facing);
+        if(groundMist)groundMist.SetVector("_Origin",guideOrigin-Vector3.up*1.52f-guideYaw*(delta*.56f));
+    }
+
     private bool StartGearReady(float now,Transform view){
+        PlacePractice(view,guideInventoryFrame<0);
         if(guidePlanned)return true;
         if(guideInventoryFrame<0){
             guideInventoryFrame=Time.frameCount;
             guideAcceptedAt=now;
-            var yaw=Quaternion.Euler(0,view.eulerAngles.y,0);
-            _menuQuad.transform.SetPositionAndRotation(view.position+yaw*Vector3.forward*1.6f,yaw);
-            if(groundMist)groundMist.SetVector("_Origin",view.position-Vector3.up*1.52f);
         }
         // Give the native PlayerManager.Update its normal first tick even if
         // this scene's Panel_Loading closed late. Never create or move gear.
@@ -86,26 +132,29 @@ public sealed partial class CoreMod
     }
 
     private void FadeFromGuide(float elapsed){
-        float a=Mathf.SmoothStep(1,0,elapsed*4);
+        float a=Mathf.SmoothStep(1,0,elapsed/.42f);
         guideHeading.alpha=guideIndex.alpha=guideBody.alpha=a;
+        if(marker)marker.alpha=Mathf.Min(a,marker.alpha);
+        if(holdArc)holdArc.alpha=Mathf.Min(a,holdArc.alpha);
+        if(exitCaption)exitCaption.alpha=Mathf.Min(a,exitCaption.alpha);
         guideSign.alpha=Mathf.Min(a,guideSign.alpha);
         guideMotion.alpha=Mathf.Min(a,guideMotion.alpha);
         guideKey.alpha=Mathf.Min(a,guideKey.alpha);
         guideDisc.alpha=Mathf.Min(a,guideDisc.alpha);
         foreach(var k in keyImages)if(k)k.alpha=Mathf.Min(k.alpha,a);
         foreach(var k in figure)if(k)k.alpha=Mathf.Min(k.alpha,a);
-        foreach(var k in spokes)if(k)k.alpha=Mathf.Min(k.alpha,a);
+        HidePracticeWheel(a);
         foreach(var k in guideFallback)if(k)k.alpha=Mathf.Min(k.alpha,a);
-        if(elapsed<.26f)return;
+        if(elapsed<.43f)return;
         _menuQuad.SetActive(false);
-        if(groundMist)groundMist.SetVector("_Surface",new Vector4(0,Mathf.SmoothStep(1,0,(elapsed-.26f)*5),0,0));
-        if(elapsed<.47f)return;
+        // Hand the clock back first. The same save owns CameraFade and its
+        // delay. Only dissolve our floor into black while TLD is still dark.
         ReleaseGuideClock();
-        var material=_p5LoadingBackdropMaterial;
-        _p5LoadingBackdrop.GetComponent<MeshRenderer>().sharedMaterial=material;
-        material.color=new Color(0,0,0,Mathf.SmoothStep(1,0,(elapsed-.47f)*1.8f));
-        if(elapsed<1.05f)return;
-        bool startFind=SaveGameSystem.GetCurrentSaveName()==guideSlot;
+        float cover=Mathf.SmoothStep(1,0,(elapsed-.43f)/1.12f);
+        if(groundMist)groundMist.SetVector("_Surface",new Vector4(
+            Time.realtimeSinceStartup-guideStarted,cover*CameraFade.CurrentAlpha,0,0));
+        if(cover>0 && CameraFade.CurrentAlpha>=.998f)return;
+        bool startFind=!guideCancelled && SaveGameSystem.GetCurrentSaveName()==guideSlot;
         EndP5LoadingPresentation();
         if(startFind)BeginFirstFind();
         LoggerInstance.Msg($"Survival guide finished, field hints={startFind} scale={Time.timeScale}");
